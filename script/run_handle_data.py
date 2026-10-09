@@ -107,12 +107,13 @@ def process_case(
 ) -> DataHandle:
     """Load, process, and save a single case. Returns it. Raises on failure (caught by caller)."""
     log.info(
-        "Processing %s | T=%s H=%s | d=%s k=%s",
+        "Processing %s | T=%s H=%s | d=%s k=%s%s",
         config.wave_type,
         case["T"],
         case["H"],
         case["damping"],
         case["stiffness"],
+        f" | tag={case['tag']}" if case.get("tag") else "",
     )
 
     data = DataHandle(
@@ -122,6 +123,7 @@ def process_case(
         H_case=case["H"],
         damping=case["damping"],
         stiffness=case["stiffness"],
+        tag=case.get("tag"),
         cut_time=config.cut_time,
         duration=config.duration,
     )
@@ -137,14 +139,14 @@ def process_case(
 def filter_cases(data: list, cases: list) -> list:
     """Keep only the cases whose entry has "plot": true (the default when omitted)."""
     wanted = {
-        (c["T"], c["H"], c["damping"], c["stiffness"])
+        (c["T"], c["H"], c["damping"], c["stiffness"], c.get("tag"))
         for c in cases
         if c.get("plot", True)
     }
     return [
         obj
         for obj in data
-        if (obj.T_case, obj.H_case, obj.damping, obj.stiffness) in wanted
+        if (obj.T_case, obj.H_case, obj.damping, obj.stiffness, obj.tag) in wanted
     ]
 
 
@@ -284,11 +286,12 @@ def main():
         for case in config.cases:
             try:
                 log.info(
-                    "  Processing T=%.1f H=%.1f d=%d k=%d",
+                    "  Processing T=%.1f H=%.1f d=%d k=%d%s",
                     case["T"],
                     case["H"],
                     case["damping"],
                     case["stiffness"],
+                    f" tag={case['tag']}" if case.get("tag") else "",
                 )
                 obj = process_case(case, config, hydro_sphere, in_path, data_dir)
                 log.info("    saved: %s", obj.label)

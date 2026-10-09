@@ -28,6 +28,7 @@ class DataHandle:
         H_case,
         damping=0,
         stiffness=0,
+        tag=None,
         cut_time: tuple = None,
         duration=None,
         data_name={
@@ -45,6 +46,7 @@ class DataHandle:
         self.wave_type = wave_type
         self.damping = damping
         self.stiffness = stiffness
+        self.tag = tag
         self.cut_time = cut_time
         self.duration = duration
         self.data = data_name
@@ -83,7 +85,7 @@ class DataHandle:
 
         self.case = "_".join(parts)
 
-        # compact save name: Te5p0_Hs2p0_d120000_k-280000
+        # compact save name: Hs2p0_Te8p0_d120000_k-280000[_tag]
         def _f(v: float) -> str:
             return f"{float(v):.1f}".replace(".", "p")
 
@@ -92,6 +94,8 @@ class DataHandle:
             save_parts.append(f"d{int(self.damping)}")
         if self.stiffness is not None:
             save_parts.append(f"k{int(self.stiffness)}")
+        if self.tag is not None:
+            save_parts.append(self.tag)
         self.save_name = "_".join(save_parts)
 
     def load_cfd_data(self, case_path, data_name):
@@ -439,6 +443,8 @@ class DataHandle:
             parts.append(f"d{int(self.damping)}")
         if self.stiffness is not None:
             parts.append(f"k{int(self.stiffness)}")
+        if self.tag is not None:
+            parts.append(self.tag)
         return "_".join(parts)
 
     @classmethod
@@ -485,14 +491,16 @@ class DataHandle:
             def _f(v):
                 return f"{float(v):.1f}".replace(".", "p")
 
-            save_name = "_".join(
-                [
-                    f"Hs{_f(c['H'])}",
-                    f"Te{_f(c['T'])}",
-                    f"d{int(c['damping'])}",
-                    f"k{int(c['stiffness'])}",
-                ]
-            )
+            save_parts = [
+                f"Hs{_f(c['H'])}",
+                f"Te{_f(c['T'])}",
+                f"d{int(c['damping'])}",
+                f"k{int(c['stiffness'])}",
+            ]
+            if c.get("tag") is not None:
+                save_parts.append(c["tag"])
+            save_name = "_".join(save_parts)
+
             case_lookup[case_str] = c  # old format key
             case_lookup[save_name] = c  # new format key
 
@@ -512,6 +520,7 @@ class DataHandle:
                 H_case=c["H"],
                 damping=c["damping"],
                 stiffness=c["stiffness"],
+                tag=c.get("tag"),
                 cut_time=cut_time,
                 duration=duration,
             )
@@ -703,7 +712,7 @@ class DataHandle:
             name=name,
             suffix="draft",
         )
-        # linear force (added mass/radiation, hydrostatic, fe)
+        # linear force (added mass/radiation, hydrostatic, excitation)
         DataHandle.plot_line(objs, y="lin_force", save_path=save_path, name=name)
         # CFD force (fluid force incl mass, hydrodyn force incl mass, nl hydrostatic)
         DataHandle.plot_line(objs, y="cfd_force", save_path=save_path, name=name)

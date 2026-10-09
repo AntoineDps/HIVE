@@ -1,87 +1,68 @@
 # Pipeline Overview
 
-HIVE is built around three sequential scripts. Each script reads a JSON config file,
-performs its task, and writes outputs to a structured folder.
+HIVE is built around three pipelines ran via scripts, `run_handle_data`, `run_validate` and `run_identify`, each driven by a JSON input file and
+writing outputs to a structured folder. 
 
-```
-CFD data
-    │
-    ▼
-run_handle_data   →  data/handled/<name>/
-    │
-    ▼
-run_validate      →  models/<name>/validation/
-    │
-    ▼
-run_identify      →  models/<name>/identification/
-```
+## Roles
 
-Optionally, `run_signals` generates multi-sine excitation signals independently of
-CFD data, for use with the `linear_si` identification scheme.
+| Script | What it does | Config location | Output location |
+|---|---|---|---|
+| `run_handle_data` | Reads raw CFD time series, applies cut times and optional resampling, computes wave parameters and hydrodynamic quantities, saves one processed dataset per case | `inputs/handle_case/<name>.json` | `data/handled/<name>/` |
+| `run_validate` | Loads processed datasets and a `model.json`, runs forward simulations via `SimRun`, computes metrics against the CFD reference, produces scatter plots over the $(H_s, T_e)$ parameter space | `inputs/validate_case/<name>.json` | `out/validated_case/<name>/` |
+| `run_identify` | Uses a scheme module (`viscous_drag`, `pi_gain`, or `linear_si`) to identify model parameters from CFD data, updates `model.json` with the result | `inputs/identify_case/<name>.json` | `models/<name>/` + `models/<name>/identification/` |
+
+Each script read the input .json file `--case <name>.json` argument. The stem of that filename becomes the output folder name — choose stems that are short, lowercase, and use underscores (e.g. `r5_reg`).
+
 
 ---
 
-## Script roles
-
-| Script | Input | Output |
-|---|---|---|
-| `run_handle_data` | Raw CFD time series | Processed `data.csv`, wave parameters, plots |
-| `run_validate` | Processed data + model JSON | Metric tables, comparison plots |
-| `run_identify` | Processed data + base model | Identified parameters, updated model JSON, plots |
-| `run_signals` | Config block in script | Multi-sine CSV files for SI |
-
----
-
-## Rerun options
-
-Every script detects an existing output folder and offers a menu:
+## Project structure
 
 ```
-[1] erase and redo all
-[2] stop, do nothing
-[3] load saved figures
-[4] remake figures only  (run_handle_data) / run with date suffix (run_identify)
+code/                      ← repo root
+├── source/                ← classes, functions, config
+│   ├── classes/           ← Model, SimRun, DataHandle, Plotter, …
+│   ├── function/          ← sea state utils, error utils, …
+│   └── models/            ← .pkl based BEM model and other physics based models and identified models
+│       ├── bem/
+│       │   └── r5.pkl     ← base BEM HydroSphere file
+│       └── 🔴 example_identify/     ← run_identify output
+│           ├── model.json
+│           └── identification/
+├── script/                ← run_*.py entry points
+├── inputs/                ← JSON config files
+│   ├── handle_case/
+│   │   └── 🔵 example_cases.json
+│   ├── validate_case/
+│   │   └── 🔵 example_validate.json
+│   └── identify_case/
+│       └── 🔵 example_identify.json
+├── data/
+│   ├── bem/               ← raw BEM files to be converted to .pkl
+│   ├── cfd/               ← raw CFD case folders
+│   │   └── out_Case_8p0_2p0_120000_-280000/
+│   └── handled/           ← processed time series and figures
+│       └── 🔴 example_cases/
+│           ├── data/
+│           └── plots/
+├── out/                   ← validation outputs
+│   └── validated_case/
+│       └── 🔴 example_validate/
+└── doc/                   ← this documentation
 ```
 
-Option `4` lets you regenerate plots without reprocessing data, which is useful when
-tuning plot parameters.
+> 🔵 input config files &nbsp;&nbsp; 🔴 outputs written by the `run_*` scripts
 
 ---
 
-## Data flow in detail
+## Output
 
-### 1. `run_handle_data`
+Every plot is saved as both `.png` (for quick viewing) and `.pkl` (interactive Matplotlib
+figure). Reload a `.pkl` interactively with option `[3]` at the rerun prompt, or directly:
 
-Reads raw SPH/CFD output files, applies cut times and optional resampling,
-computes wave parameters, and calls `DataHandle.processData()` to derive
-hydrodynamic quantities (radiation force, hydrostatic force, linear excitation force).
-One `DataHandle` object is saved per case.
+```python
+import pickle, matplotlib.pyplot as plt
 
-### 2. `run_validate`
-
-Loads the saved `DataHandle` objects and a `model.json`. For each sea state and each
-model variant, it runs a simulation via `SimRun.simulate()` and computes metrics
-against the CFD reference. Results are aggregated into scatter plots over the
-$(H_s, T_e)$ parameter space.
-
-### 3. `run_identify`
-
-Uses a **scheme module** (e.g. `Viscous_drag`, `Pi_gain`, `Linear_si`) to identify
-model parameters from the CFD data. The scheme module owns the identification logic;
-`Optimizer` provides the generic simulation and saving infrastructure.
-
----
-
-## Adding a new scheme
-
-1. Create `source/classes/MyScheme.py` implementing `prep()`, `run()`, `save()`,
-   `log_result()`, `save_data()`, and `PLOT_DISPATCH`.
-2. Register it in `run_identify.py`:
-   ```python
-   import source.classes.MyScheme as _my_scheme
-   SCHEME_MODULES = {
-       ...
-       "my_scheme": _my_scheme,
-   }
-   ```
-3. Create an `inputs/identify_case/my_scheme_example.json` config.
+fig = pickle.load(open("plots/sea_state.pkl", "rb"))
+plt.show()
+```

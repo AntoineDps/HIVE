@@ -91,10 +91,34 @@ Metrics are computed only over $[t_{warmup},\; T_{end} - t_{causal}]$.
 
 ---
 
-## Signal interpolation
+## Forcing signal interpolation
 
-When the solver timestep `dt` differs from the CFD data timestep, forcing signals must be interpolated. The `interpolation` dict in the solver config is passed to `scipy.interpolate.interp1d`. Default (empty dict) uses linear interpolation. Example to use cubic splines:
+### Why interpolation is needed
 
-```json
-"interpolation": {"kind": "cubic"}
-```
+The excitation force $f_e^{lin}$ and wave elevation $\eta$ are precomputed on a fixed grid — the timestep of the handled CFD data (set by `dt` in the handle config). The ODE solver may use a different timestep. At each stage of the integrator (e.g. the four stages of RK4), the forcing signals must be evaluated at intermediate time points that generally do not fall on the original grid, requiring interpolation.
+
+Note that $f_e^{lin}$ is **state-independent** — it does not depend on $x$ or $\dot{x}$ — so it is fully precomputed before integration begins. This is unlike the radiation force $f_{rad}$, which is stepped forward as a state-space system at each stage, or $f_{hs}$ and $f_{pto}$, which are evaluated from the current state.
+
+### Interpolation schemes
+
+The `interpolation` dict in the solver config is passed directly to `scipy.interpolate.interp1d` via the `kind` keyword:
+
+| `kind` | Description | Accuracy |
+|---|---|---|
+| `"linear"` (default) | Piecewise linear between grid points | 2nd order in grid spacing |
+| `"nearest"` | Zero-order hold — value at nearest grid point | 1st order (step function) |
+| `"quadratic"` | Piecewise quadratic spline | 3rd order |
+| `"cubic"` | Piecewise cubic spline | 4th order |
+
+### Consistency with the ODE solver
+
+A subtle point: if you use RK4 (`"method": "RK4"`) but hold the forcing constant within a step (`"kind": "nearest"`), the integration is effectively first-order in the forcing term. The radiation and restoring forces benefit from the full RK4 accuracy, but the excitation forcing does not. For best results, match the interpolation order to the solver:
+
+- **RK4 / RK2:** use `"linear"` or `"cubic"`
+- **Euler:** `"nearest"` (ZOH) is sufficient and cheapest
+
+In practice, `"linear"` is a good default — it is cheap and ensures that $f_e^{lin}$ varies smoothly across RK stages.
+
+### Practical note on grid resolution
+
+The interpolation error decreases as the handled data timestep decreases. If you notice artefacts in simulated time series (especially at high frequencies), try reducing `dt` in the handle config to produce a finer forcing grid, rather than switching to a higher-order interpolation scheme.
