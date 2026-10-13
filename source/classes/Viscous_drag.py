@@ -15,6 +15,7 @@ from source.classes.Objective import Objective
 from source.classes.DataHandle import DataHandle
 from source.classes.Model import decompose_wave
 from source.classes.Plotter import Plotter
+from source.classes.Objective import Objective
 
 """
 # -------------------------------------------------------------------------
@@ -222,9 +223,9 @@ def run(opt, feed, config):
                 "rmse_force": rmse_force,
                 "identification_elapsed_s": elapsed_id,
             }
-            tqdm.write(f"  {label}  c_v={c_v:.2f}  {objective.label()}={metric:.5f}")
+            tqdm.write(f"  {label}  c_v={c_v:.2f}  {objective.label()}={metric:.2f}")
             log.info(
-                "    %s  c_v=%.2f  %s=%.5f  elapsed=%.2fs",
+                "    %s  c_v=%.2f  %s=%.2f  elapsed=%.2fs",
                 label,
                 c_v,
                 objective.label(),
@@ -322,10 +323,10 @@ def run(opt, feed, config):
         )
 
         tqdm.write(
-            f"  c_v_global={c_v_global:.2f}  {objective.label()}={metric_global:.5f}"
+            f"  c_v_global={c_v_global:.2f}  {objective.label()}={metric_global:.2f}"
         )
         log.info(
-            "  Global [%s]  c_v_global=%.2f  %s=%.5f",
+            "  Global [%s]  c_v_global=%.2f  %s=%.2f",
             method,
             c_v_global,
             objective.label(),
@@ -415,7 +416,7 @@ def save(opt, result, output_name):
 def log_result(result):
     for m, r in result["results"].items():
         log.info(
-            "[%s] c_v_global=%.2f  %s=%.5f",
+            "[%s] c_v_global=%.2f  %s=%.2f",
             m,
             r["c_v_global"],
             r["metric_label"],
@@ -663,7 +664,7 @@ def plot_coeff_grid(data, simruns_by_method, result, grids_by_method, save_path)
         cax = fig.add_axes([0.89, 0.15, 0.02, 0.7])
         fig.colorbar(sc, cax=cax, label="c_v [N·s²/m²]")
     fig.suptitle("Viscous drag coefficient — Te × Hs")
-    plt.tight_layout(rect=[0, 0, 0.87, 1])
+    plt.subplots_adjust(right=0.87)
     if save_path:
         Plotter._save(fig, save_path, "identify", "coeff_grid")
 
@@ -719,7 +720,7 @@ def plot_metric_grid(data, simruns_by_method, result, grids_by_method, save_path
         sc = ax.scatter(
             d["Te"], d["Hs"], c=d["m"], s=60, cmap="viridis", vmin=vmin, vmax=vmax
         )
-        ax.set_title(f"{method}  global={d['global_v']:.5f}", fontsize=7)
+        ax.set_title(f"{method}  global={d['global_v']:.2f}", fontsize=7)
         ax.set_xlabel("Te [s]")
         ax.set_ylabel("Hs [m]")
         ax.grid(True)
@@ -730,7 +731,7 @@ def plot_metric_grid(data, simruns_by_method, result, grids_by_method, save_path
         cax = fig.add_axes([0.89, 0.15, 0.02, 0.7])
         fig.colorbar(sc, cax=cax, label=metric_label)
     fig.suptitle(f"{metric_label} — Te × Hs")
-    plt.tight_layout(rect=[0, 0, 0.87, 1])
+    plt.subplots_adjust(right=0.87)
     if save_path:
         Plotter._save(fig, save_path, "identify", "metric_grid")
 
@@ -794,9 +795,9 @@ def plot_metric_distribution(
             r["metric_global"],
             color="red",
             ls="--",
-            label=f"global={r['metric_global']:.5f}",
+            label=f"global={r['metric_global']:.2f}",
         )
-        ax.set_title(f"{method}  mean={np.mean(vals):.5f}", fontsize=7)
+        ax.set_title(f"{method}  mean={np.mean(vals):.2f}", fontsize=7)
         ax.set_xlabel(metric_label)
         ax.set_ylabel("count")
         ax.legend(fontsize=7)
@@ -812,6 +813,7 @@ def plot_metric_distribution(
 def plot_timeseries(data, simruns_by_method, result, grids_by_method, save_path):
     """One plot per case: ref (black) + base (no drag) + one line per method."""
     base_simruns = simruns_by_method.get("__base__", {})
+    objective = Objective.from_dict(result["objective"])
 
     for obj in data:
         label = obj.label
@@ -839,11 +841,12 @@ def plot_timeseries(data, simruns_by_method, result, grids_by_method, save_path)
         # base (no drag) — plot as-is (already clipped)
         if label in base_simruns:
             bs = base_simruns[label]
+            base_metric = objective.compute(bs, obj)
             ax.plot(
                 bs.dataset["t"].to_numpy(),
                 bs.dataset["x"].to_numpy(),
                 ls="--",
-                label="base (no drag)",
+                label=f"base (no drag)  {objective.label()}={base_metric:.2f}",
             )
 
         # each method — plot as-is (already clipped)
@@ -856,7 +859,7 @@ def plot_timeseries(data, simruns_by_method, result, grids_by_method, save_path)
             ax.plot(
                 sr.dataset["t"].to_numpy(),
                 sr.dataset["x"].to_numpy(),
-                label=f"{method}  c_v={cv:.1f}  {r['metric_label']}={mv:.5f}",
+                label=f"{method}  c_v={cv:.1f}  {r['metric_label']}={mv:.2f}",
             )
 
         ax.set_title(label)

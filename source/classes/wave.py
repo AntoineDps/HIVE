@@ -55,7 +55,9 @@ class Wave:
             self.t = np.arange(0, t_end, dt)
 
             # spectrum
-            self.S = param2S(self.T, self.H, self.w, self.gamma, type="JONSWAP")
+            self.S = param2S(
+                self.T, self.H, self.w, freq="w", gamma=self.gamma, type="JONSWAP"
+            )
 
             # wave elevation
             self.t, self.eta, self.phi, self.A = S2eta(self.w, self.S, self.t)
@@ -71,7 +73,7 @@ class Wave:
             self.eta = self.H / 2 * np.sin(1 / self.T * 2 * np.pi * self.t)
 
             # spectrum
-            self.w, self.S = eta2S(self.t, self.eta, freq="w")
+            self.w, self.S, _, _ = eta2S(self.t, self.eta, freq="w")
 
             # parameter
             self.T, self.H = S2param(self.w, self.S)

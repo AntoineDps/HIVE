@@ -152,13 +152,13 @@ class SimRun:
         for col, values in forces.items():
             dataset[col] = values
 
-        # derive f_pto = fs_pto + fd_pto and P_abs = -fd_pto * xdot
+        # derive fpto = fs_pto + fd_pto and P_abs = -fd_pto * xdot
         if "fs_pto" in dataset.columns and "fd_pto" in dataset.columns:
-            dataset["f_pto"] = dataset["fs_pto"] + dataset["fd_pto"]
-            dataset["P_abs"] = -dataset["fd_pto"] * dataset["xdot"]
+            dataset["fpto"] = dataset["fs_pto"] + dataset["fd_pto"]
+            dataset["Pabs"] = -dataset["fd_pto"] * dataset["xdot"]
         elif "fd_pto" in dataset.columns:
-            dataset["f_pto"] = dataset["fd_pto"]
-            dataset["P_abs"] = -dataset["fd_pto"] * dataset["xdot"]
+            dataset["fpto"] = dataset["fd_pto"]
+            dataset["Pabs"] = -dataset["fd_pto"] * dataset["xdot"]
 
         return cls(dataset, label, sim_time=sim_time)
 
@@ -194,7 +194,7 @@ class SimRun:
 
     @staticmethod
     def plot_states(objs, save_path=None, name=None):
-        """x, xdot, eta, f_pto, P_abs — one figure per variable.
+        """x, xdot, eta, fpto, P_abs — one figure per variable.
         P_abs y-axis starts at 0 (power is non-negative).
         """
         from source.classes.DataHandle import DataHandle
@@ -205,8 +205,8 @@ class SimRun:
             ("x", "x [m]"),
             ("xdot", "xdot [m/s]"),
             ("eta", "eta [m]"),
-            ("f_pto", "f_pto [N]"),
-            ("P_abs", "P_abs [W]"),
+            ("fpto", "fpto [N]"),
+            ("Pabs", "Pabs [W]"),
         ]:
             objs_with = [o for o in objs if var in o.dataset.columns]
             if not objs_with:
@@ -220,7 +220,7 @@ class SimRun:
                 name=safe,
                 suffix=var,
             )
-            if var == "P_abs":
+            if var == "Pabs":
                 plt.ylim(bottom=0)
 
     @staticmethod
@@ -228,11 +228,11 @@ class SimRun:
         """
         One figure per force term present in SimRun objects.
         CFD reference included only if it shares the column name.
-        Excludes t, x, xdot, eta, f_pto, P_abs (handled by plot_states).
+        Excludes t, x, xdot, eta, fpto, P_abs (handled by plot_states).
         """
         from source.classes.DataHandle import DataHandle
 
-        _skip = {"t", "x", "xdot", "eta", "f_pto", "P_abs"}
+        _skip = {"t", "x", "xdot", "eta", "fpto", "Pabs"}
         safe = _safe_name(name) if name else None
 
         force_cols = []

@@ -26,6 +26,8 @@ code/                      ← repo root
 │   └── models/            ← .pkl based BEM model and other physics based models and identified models
 │       ├── bem/
 │       │   └── r5.pkl     ← base BEM HydroSphere file
+|       ├── 🔵 linear_sphere_r5
+|       |   └── model.json ← JSON model definition
 │       └── 🔴 example_identify/     ← run_identify output
 │           ├── model.json
 │           └── identification/
@@ -57,7 +59,7 @@ code/                      ← repo root
 
 ## Output
 
-Every plot is saved as both `.png` (for quick viewing) and `.pkl` (interactive Matplotlib
+The outputs are data (.csv), metrics (.json) and plots (.png and .pkl). Every plot is saved as both `.png` (for quick viewing) and `.pkl` (interactive Matplotlib
 figure). Reload a `.pkl` interactively with option `[3]` at the rerun prompt, or directly:
 
 ```python

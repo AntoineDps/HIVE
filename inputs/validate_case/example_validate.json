@@ -1,0 +1,28 @@
+{
+  "models": [
+    {"name": "linear_sphere_r5"},
+    {"name": "example_identify"}
+  ],
+  "wave_sources": [
+    {"type": "cfd_case", "case_name": "example_cases"},
+    {
+      "type": "synthetic",
+      "wave_type": "irr",
+      "T": 7.0,
+      "H": 2.0,
+      "gamma": 3.3,
+      "duration": 120.0,
+      "dt": 0.05,
+      "pto": {"damping": 120000, "stiffness": -430000}
+    }
+  ],
+  "solvers": [
+    {"method": "RK4", "dt": 0.05, "interpolation": {"fe": true, "eta_hs": true}}
+  ],
+  "plot_options": {
+    "states": true,
+    "forces": false,
+    "variable": ["x", "xdot"],
+    "metrics": true
+  }
+}

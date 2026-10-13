@@ -589,34 +589,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../run_validate/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    run_validate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../run_identify/" class="md-nav__link">
         
   
@@ -645,14 +617,126 @@
   
   
     <li class="md-nav__item">
-      <a href="../models/" class="md-nav__link">
+      <a href="../run_validate/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    models
+    run_validate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../run_plot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    run_plot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../solver/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solver
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metric/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metric
   
 
     
@@ -879,6 +963,8 @@ writing outputs to a structured folder. </p>
 │   └── models/            ← .pkl based BEM model and other physics based models and identified models
 │       ├── bem/
 │       │   └── r5.pkl     ← base BEM HydroSphere file
+|       ├── 🔵 linear_sphere_r5
+|       |   └── model.json ← JSON model definition
 │       └── 🔴 example_identify/     ← run_identify output
 │           ├── model.json
 │           └── identification/
@@ -908,7 +994,7 @@ writing outputs to a structured folder. </p>
 </blockquote>
 <hr />
 <h2 id="output">Output<a class="headerlink" href="#output" title="Permanent link">&para;</a></h2>
-<p>Every plot is saved as both <code>.png</code> (for quick viewing) and <code>.pkl</code> (interactive Matplotlib
+<p>The outputs are data (.csv), metrics (.json) and plots (.png and .pkl). Every plot is saved as both <code>.png</code> (for quick viewing) and <code>.pkl</code> (interactive Matplotlib
 figure). Reload a <code>.pkl</code> interactively with option <code>[3]</code> at the rerun prompt, or directly:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pickle</span><span class="o">,</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 

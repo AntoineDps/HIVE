@@ -329,10 +329,7 @@ def run_plots(
         log.info("  metric plot: %s", plot_name)
         try:
             fn = METRIC_PLOT_DISPATCH[plot_name]
-            if isinstance(active, dict):
-                fn(metric_results, plots_dir, active)
-            else:
-                fn(metric_results, plots_dir)
+            fn(metric_results, plots_dir, active)
         except Exception as e:
             log.error("  metric plot failed [%s]: %s", plot_name, e)
 

@@ -1,6 +1,6 @@
 # run_validate
 
-Simulates one or more models against CFD reference data and computes comparison metrics. Accepts lists for all major fields and runs every combination of models, wave sources, solvers, and simulation modes in a single execution.
+Runs physics models against CFD reference data or synthetic wave signals and computes validation metrics across all `(model, wave source, solver)` combinations.
 
 ---
 
@@ -12,156 +12,141 @@ Simulates one or more models against CFD reference data and computes comparison 
 python -m script.run_validate --case <name>.json
 ```
 
-Config files `<name>.json` live in `inputs/validate_case/`. The filename stem becomes the output folder name under `out/validated_case/`.
-
----
+Config files `<name>.json` live in `inputs/validate_case/`. The filename stem becomes the output folder name under `outputs/validated_case/`.
 
 ### rerun options
 
 When the output folder already exists, the script prompts:
 
 ```
-[1] erase and redo
+[1] erase and redo all
 [2] stop, do nothing
 [3] load saved figures     — reopen existing .pkl plots interactively
-[4] save with date suffix  — run and save under <name>_YYYYMMDD (keeps existing folder)
+[4] remake plots only      — reuse existing CSVs, regenerate plots and metrics
 ```
 
----
+Option `[4]` is useful after changing `plot_options` without rerunning all simulations.
 
 ### what it does
 
-1. Loads each model definition from `source/models/<name>/model.json`
-2. Loads wave data from each `wave_sources` entry
-3. For every combination of (model × wave source × solver × eta input × simulation mode): runs a forward simulation
-4. Clips each simulated trajectory to the valid window (`t_warmup`, `t_causal`) computed from the model
-5. Computes comparison metrics against the CFD reference
-6. Saves `result.json`, simulation CSVs and plots to `out/validated_case/<name>/`
+Runs all `(model, wave source, solver)` combinations and compares simulated outputs against CFD reference data. More explicitly:
+
+1. Loads all model definitions from `source/models/<name>/model.json`
+2. Resolves wave sources — loads CFD cases or generates synthetic waves
+3. Checks solver `dt` against CFD reference `dt`; prompts to continue if they differ
+4. Computes conservative time margins (`t_warmup`, `t_causal`) from BEM data across all models
+5. Runs simulations for all `(model, wave, solver)` combinations and clips to valid time window
+6. Saves time-series CSVs, computes metrics, and generates plots to `outputs/validated_case/<name>/`
 
 ---
 
 ## Input JSON config
 
-### Full example
-
 ```json
 {
   "models": [
-    {"name": "linear"},
-    {"name": "linear_viscous"}
+    {"name": "linear_sphere_r5"},
+    {"name": "example_identify"}
   ],
   "wave_sources": [
-    {"type": "cfd_case", "case_name": "example_cases"}
+    {"type": "cfd_case", "case_name": "example_cases"},
+    {
+      "type": "synthetic",
+      "wave_type": "irr",
+      "T": 7.0,
+      "H": 2.0,
+      "gamma": 3.3,
+      "duration": 120.0,
+      "dt": 0.05,
+      "pto": {"damping": 120000, "stiffness": -430000}
+    }
   ],
   "solvers": [
-    {"method": "rk4", "dt": 0.05, "interpolation": {}},
-    {"method": "rk2", "dt": 0.05, "interpolation": {"fe": false}}
-  ],
-  "eta_inputs": [
-    {"type": "true"}
-  ],
-  "simulation": [
-    {"type": "closed_loop"}
+    {"method": "RK4", "dt": 0.05, "interpolation": {"fe": true, "eta_hs": true}}
   ],
   "plot_options": {
     "states": true,
-    "forces": false
+    "forces": false,
+    "variable": ["x", "xdot"],
+    "metrics": true
   }
 }
 ```
 
-### Config fields
-
-| Field | Type | Options / values | Description |
+| Field | Type | Multiple entry (list) | Description |
 |---|---|---|---|
-| `models` | `list[dict]` | `name`: folder under `source/models/` | Models to validate. Each entry must contain `model.json` |
-| `wave_sources` | `list[dict]` | `type`: `"cfd_case"` · `case_name`: stem under `data/handled/` | Wave data sources |
-| `solvers` | `list[dict]` | `method`: `"euler"` · `"rk2"` · `"rk4"` · `dt`: float (s) · `interpolation`: see below | Solver configurations |
-| `eta_inputs` | `list[dict]` | `type`: `"true"` (measured CFD elevation $\eta(t)$) | Wave elevation input |
-| `simulation` | `list[dict]` | `type`: `"closed_loop"` (PTO feedback included) | Simulation mode |
-| `plot_options` | `dict` | `states`: bool · `forces`: bool | Controls which plots are generated |
+| `models` | `dict` | Yes. All entries are simulated and compared on the same plots | Models to validate. Each dict has a `"name"` key pointing to a folder under `source/models/` |
+| `wave_sources` | `dict` | Yes. All entries are loaded and run independently | Wave elevation sources. See [`wave_sources`](#wave_sources-fields) |
+| `solvers` | `dict` | Yes. All entries are run for every `(model, wave)` pair | Simulation solver settings. See [Solver](#solver) |
+| `plot_options` | `dict` | No | Controls which plots to generate. See [`plot_options`](#plot_options) |
 
-#### `solvers.interpolation`
+All `models` × `wave_sources` × `solvers` combinations are run automatically. Pass lists to any of the three fields to expand the matrix.
 
-Per-force-term flags — `true` re-evaluates at each RK sub-stage, `false` freezes to step-start (ZOH):
-
-| Key | Force term |
-|---|---|
-| `"fe"` | Linear excitation force $f_e^{lin}$ |
-| `"fk"` | Nonlinear Froude–Krylov force |
-| `"eta_hs"` | Wave elevation for nonlinear hydrostatic |
-
-Empty dict `{}` enables all terms (recommended for `rk4` / `rk2`).
-
-### `plot_options` fields
+### `wave_sources`
 
 | Field | Type | Default | Options / values | Description |
 |---|---|---|---|---|
-| `states` | `bool` | `true` | `true` / `false` | Time series of $x$, $\dot{x}$, $\eta$, $f_{pto}$, $P_{abs}$ |
-| `forces` | `bool` | `false` | `true` / `false` | Time series of individual force terms |
+| `type` | `string` | — | `"synthetic"` for wave generated by addition of regular wave components. `"cfd_case"` for wave elevation from CFD based data | Wave elevation and reference data source. For `"synthetic"` wave sources, no reference data is loaded and only model response outputs is provided |
+| `case_name` | `string` | — | handled data folder case name under `data/handled/` | handled data folder case name. Only when `type = "cfd_case"` |
+| `wave_type` | `string` | `"reg"` | `"reg"` (regular sinusoid) · `"irr"` (irregular JONSWAP) | Wave type. Only when `type = "synthetic"` |
+| `T` | `float` | — | any positive float (s) | Wave period (regular) or energy period (irregular). Only when `type = "synthetic"` |
+| `H` | `float` | — | any positive float (m) | Wave height (regular) or significant wave height (irregular). Only when `type = "synthetic"` |
+| `gamma` | `float` | `None` | any positive float | JONSWAP peak enhancement factor`wave_type = "irr"`. Only Only when `type = "synthetic"` and `wave_type = "irr"` |
+| `duration` | `float` | `100.0` | any positive float (s) | Signal duration. Only when `type = "synthetic"` |
+| `dt` | `float` | — | any positive float (s) | Signal time step |
+| `pto` | `dict` | — | `{"damping": float, "stiffness": float}` | PTO parameters applied to the simulation. nly when `type = "synthetic"` |
+| `n_wave_components` | `int` | No (default `50`) | any integer | Number of components used for FK nonlinear excitation decomposition. To move as model.json input? |
 
----
+### `plot_options`
 
-### Multiple entries
-
-| Field | Accepts list? | Effect |
+| Key | Type | Description |
 |---|---|---|
-| `models` | yes | one simulation pass per model |
-| `wave_sources` | yes | each source run against all models and solvers |
-| `solvers` | yes | each solver configuration run against all combinations |
-| `eta_inputs` | yes | each input type run against all combinations |
-| `simulation` | yes | each simulation mode run against all combinations |
-
-All combinations are run in a single execution. `result.json` stores metrics keyed by model name and case label, covering every combination.
+| `"states"` | `bool` | Time series of displacement $x$ and velocity $\dot{x}$ |
+| `"forces"` | `bool` | Time series of all force components |
+| `"variable"` | `bool` or `list[str]` | Per-variable time series. Pass `true` for all available columns or a list of column names |
+| `"metrics"` | `bool` | Bar chart of metric scores across models. Pass `true` for defaults or a dict of metric-plot options |
 
 ---
 
-### Metrics
-
-Metrics are computed for each simulated trajectory against the CFD reference:
-
-| Name | Description |
-|---|---|
-| `"rmse_x"` | RMSE of displacement $x$ [m] |
-| `"rmse_xdot"` | RMSE of velocity $\dot{x}$ [m/s] |
-| `"nrmse_x"` | Normalised RMSE of $x$ |
-| `"nrmse_xdot"` | Normalised RMSE of $\dot{x}$ |
-| `"mean_P_abs"` | Mean absorbed power $P_{abs}$ [W] |
-| `"rmse_P_abs"` | RMSE of absorbed power [W] |
-
----
-
-## Outputs
+## Output
 
 ```
-out/validated_case/<name>/
-├── <name>.json               ← copy of the config used
+outputs/validated_case/<name>/
+├── <name>.json           ← copy of the config used
 ├── run.log
-├── result.json               ← metric summary for all models and sea states
 ├── data/
-│   └── <label>_simrun.csv    ← simulated time series per case per model
+│   └── *.csv             ← simulated time series per (wave group, model, solver) combination
+├── metric/
+│   └── *.csv             ← metric scores per model
 └── plots/
-    ├── scatter_<metric>.png / .pkl
-    └── timeseries_<label>.png / .pkl
+    ├── *.png
+    └── *.pkl             ← interactive figure snapshots
 ```
 
-### JSON (`result.json`)
+### time series (data/_.csv)
 
-```json
-{
-  "t_warmup": 15.0,
-  "t_causal": 3.2,
-  "models": {
-    "linear": {
-      "T8_H2": {"nrmse_x": 0.12, "mean_P_abs": 430.5},
-      "T10_H3": {"nrmse_x": 0.09, "mean_P_abs": 610.2}
-    },
-    "linear_viscous": {
-      "T8_H2": {"nrmse_x": 0.06, "mean_P_abs": 435.1}
-    }
-  }
-}
-```
+This contains the time series vector for each model, wave and solver. Hence, the dimension is `model` × `solvers` × `waves`. The naming follows the pattern `<wave_group>_<model>_<method>_dt<dt>.csv`.
 
-### time-series (`_simrun.csv`)
+fb_lin,fr,fe_lin,fs_pto,fd_pto,fpto,Pabs
 
+| Column | Units | Description |
+|---|---|---|
+| `t` | s | Time |
+| `x` | m | Displacement |
+| `xdot` | m/s | Velocity |
+| `eta` | m | Wave elevation |
+| `fd_pto` | N | PTO damping component |
+| `fs_pto` | N | PTO spring component |
+| `fpto` | N | Total PTO force (`fd_pto + fs_pto`) |
+| `Pabs` | W | Instantaneous absorbed power (`Pd + Ps`) |
+| `fb_lin` | N | Linear buoyancy including gravity |
+| `fe_lin` | N | Linear excitation force (IRF convolution) |
+| `fr` | N | Radiation force (state-space) |
+
+### metric (metric/_.csv)
+
+This contains different .csv file organized by metric type (cross_correlation, instantaneous phase, scalar and statistical over the different wave cases). As such, all files contain metric for all validated models and solvers. The naming follows the pattern `<metric_type>_<wave_group>.csv`.
+
+### plots (plots/_.pkl _.png)
+
+Contains the figures associated with the validation in .png and .pkl python loadable format.

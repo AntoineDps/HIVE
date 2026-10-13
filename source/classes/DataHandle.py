@@ -83,6 +83,8 @@ class DataHandle:
         if self.stiffness is not None:
             parts.append(str(self.stiffness))
 
+        if self.tag is not None:
+            parts.append(self.tag)
         self.case = "_".join(parts)
 
         # compact save name: Hs2p0_Te8p0_d120000_k-280000[_tag]
@@ -207,8 +209,8 @@ class DataHandle:
             fhs_lin: linear hydrostatic force [computed]
             fb_lin: linear hydrostatic force including gravity [computed]
 
-            fhd_lin_r: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_lin -fr [deducted]
-            fhd_lin: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_lin [deducted]
+            fhd_lin_r: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_lin - fr [deducted]
+            fhd_lin: nonlinear hydrodynamic force including radiation force, fhyd_cfd - fb_lin [deducted]
         """
 
         self.S_type = S_type
@@ -244,7 +246,7 @@ class DataHandle:
 
         if r is not None:
             self.dataset["CWRabs"] = CWR(
-                self.dataset["Pabs_mean"], self.wave_params["J"], r
+                self.dataset["Pabs_mean"].iloc[0], self.wave_params["J"].iloc[0], r
             )
 
         # others

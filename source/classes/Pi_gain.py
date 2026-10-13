@@ -194,12 +194,12 @@ def _load_synthetic(ws: dict, solver_cfg: dict) -> list:
     if not _WAVE_AVAILABLE:
         raise ImportError("Wave class not available.")
     wave = Wave(
-        wave_type=ws.get("wave_type", "reg"),
+        type=ws.get("type_wave", "reg"),
         T=ws.get("T", 7.0),
         H=ws.get("H", 2.0),
-        duration=ws.get("duration", 120.0),
+        t_end=ws.get("duration", 120.0),
         dt=solver_cfg.get("dt", 0.05),
-        d=ws.get("d", 200.0),
+        gamma=ws.get("gamma", 3.3),
     )
     return [
         {
@@ -365,7 +365,7 @@ def run(opt, feed, config):
                     f"P={power:.1f}W  ({call_count[0]} evals)"
                 )
                 log.info(
-                    "    %s  B=%.0f  K=%.0f  P=%.1fW  evals=%d  elapsed=%.1fs",
+                    "    %s  B=%.0f  K=%.0f  P=%.2fW  evals=%d  elapsed=%.2fs",
                     label,
                     B_opt,
                     K_opt,
@@ -442,7 +442,7 @@ def run(opt, feed, config):
             }
             tqdm.write(f"  {label}  B={B_opt:.0f}  K={K_opt:.0f}  P_abs={power:.1f} W")
             log.info(
-                "    %s  B=%.0f  K=%.0f  P_abs=%.1fW  elapsed=%.1fs",
+                "    %s  B=%.0f  K=%.0f  P_abs=%.2fW  elapsed=%.2fs",
                 label,
                 B_opt,
                 K_opt,
@@ -611,7 +611,7 @@ def plot_timeseries(data, simruns_by_method, result, grids_by_method, save_path)
             ax.plot(
                 sr.dataset["t"].to_numpy(),
                 sr.dataset["x"].to_numpy(),
-                label=f"{method}  B={B:.0f} K={K:.0f} P={P:.1f} W",
+                label=f"{method}  B={B:.0f} K={K:.0f} P={P:.2f} W",
             )
 
         ax.set_title(label)
@@ -825,7 +825,7 @@ def plot_gains_scatter(data, simruns_by_method, result, grids_by_method, save_pa
         if sc is not None:
             fig.colorbar(sc, cax=cax, label=clabel)
         fig.suptitle(f"Optimal {var} — Te × Hs")
-        plt.tight_layout()
+        plt.subplots_adjust
         if save_path:
             Plotter._save(fig, save_path, "identify", suffix)
 

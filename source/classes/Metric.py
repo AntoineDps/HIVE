@@ -31,12 +31,9 @@ from source.classes.Plotter import Plotter
 #
 # Summary CSV: rows=models, cols={metric}_{mean|std|min|max}
 #
-# Plot options (non-bool values):
-#   metric_corr   : true
-#   metric_phase  : true
-#   metric_scatter: {"metrics": ["nrmse_range_x"]}
-#   metric_summary: {"metrics": ["nrmse_range_x"], "stat": "mean"}
-#   metric_per_case: {"metrics": ["nrmse_range_x"]}
+# Plot options:
+#   "metrics": true   →  all metric plots with default metric set
+#   "metrics": false  →  skip
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -45,6 +42,15 @@ from source.classes.Plotter import Plotter
 """
 
 log = logging.getLogger(__name__)
+
+_DEFAULT_METRICS = [
+    "nrmse_range_x",
+    "nrmse_range_xdot",
+    "nrmse_range_f_pto",
+    "nrmse_range_P_abs",
+    "rel_error_mean_P_abs",
+    "time_ratio",
+]
 
 
 def _log_table(rows: list, headers: list, width: int = 14):
@@ -81,8 +87,10 @@ def _get_f_pto(dataset: pd.DataFrame, damping: float, stiffness: float) -> np.nd
 
 
 def _get_P_abs(dataset: pd.DataFrame, damping: float) -> np.ndarray:
-    """P_abs from SimRun (P_abs column) or DataHandle (derived)."""
-    if "P_abs" in dataset.columns:
+    """Pabs from SimRun or DataHandle (both use 'Pabs'), or derived fallback."""
+    if "Pabs" in dataset.columns:
+        return dataset["Pabs"].to_numpy()
+    if "P_abs" in dataset.columns:  # old SimRun CSVs saved before rename
         return dataset["P_abs"].to_numpy()
     return damping * dataset["xdot"].to_numpy() ** 2
 
@@ -612,14 +620,12 @@ class Metric:
         Plotter._save(fig, plots_dir, "metric", "phase_rose")
 
     @staticmethod
-    def plot_grid(metric_results: dict, plots_dir: Path, cfg: dict):
+    def plot_grid(metric_results: dict, plots_dir: Path, metrics: list):
         """
         Te×Hs grid colored by chosen scalar metric.
         One subplot per model in same figure, unified color scale.
         Uses Plotter.plot_multi_scatter.
-        cfg: {"metrics": ["nrmse_range_x", ...]}
         """
-        metrics = cfg if isinstance(cfg, list) else cfg.get("metrics", [])
         if isinstance(metrics, str):
             metrics = [metrics]
 
@@ -653,7 +659,8 @@ class Metric:
 
             if not all_vals:
                 log.warning(
-                    "metric_grid: no finite data for %s — check that metric is computed (time_ratio requires sim_time to be set)",
+                    "metric_grid: no finite data for %s — check that metric is computed"
+                    " (time_ratio requires sim_time to be set)",
                     metric,
                 )
                 continue
@@ -678,14 +685,12 @@ class Metric:
             )
 
     @staticmethod
-    def plot_stat(metric_results: dict, plots_dir: Path, cfg: dict):
+    def plot_stat(metric_results: dict, plots_dir: Path, metrics: list):
         """
         One subplot per metric. X axis = models.
         Layout: mean horizontal line, ±std bar centered on mean (not from 0),
         min/max as vertical tick marks at the ends of a thin line (like whiskers).
-        cfg: {"metrics": ["nrmse_range_x", ...]}
         """
-        metrics = cfg if isinstance(cfg, list) else cfg.get("metrics", [])
         if isinstance(metrics, str):
             metrics = [metrics]
 
@@ -763,12 +768,10 @@ class Metric:
         Plotter._save(fig, plots_dir, "metric", "stat")
 
     @staticmethod
-    def plot_scalar(metric_results: dict, plots_dir: Path, cfg: dict):
+    def plot_scalar(metric_results: dict, plots_dir: Path, metrics: list):
         """
         One subplot per metric. X axis = sea states. Bars = models.
-        cfg: {"metrics": ["nrmse_range_x", ...]}
         """
-        metrics = cfg if isinstance(cfg, list) else cfg.get("metrics", [])
         if isinstance(metrics, str):
             metrics = [metrics]
 
@@ -843,10 +846,21 @@ class Metric:
         plt.tight_layout()
         Plotter._save(fig, plots_dir, "metric", "scalar")
 
+    @staticmethod
+    def plot_all(metric_results: dict, plots_dir: Path, cfg=True):
+        """
+        Run every metric plot with default metric set.
+        Called when plot_options contains "metrics": true.
+        cfg=False is a no-op.
+        """
+        if not cfg:
+            return
+        Metric.plot_corr(metric_results, plots_dir)
+        Metric.plot_phase_rose(metric_results, plots_dir)
+        Metric.plot_grid(metric_results, plots_dir, _DEFAULT_METRICS)
+        Metric.plot_stat(metric_results, plots_dir, _DEFAULT_METRICS)
+        Metric.plot_scalar(metric_results, plots_dir, _DEFAULT_METRICS)
+
     PLOT_DISPATCH = {
-        "metric_corr": plot_corr.__func__,
-        "metric_phase": plot_phase_rose.__func__,
-        "metric_grid": plot_grid.__func__,
-        "metric_stat": plot_stat.__func__,
-        "metric_scalar": plot_scalar.__func__,
+        "metrics": plot_all.__func__,
     }

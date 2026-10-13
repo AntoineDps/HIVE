@@ -36,9 +36,12 @@ nav:
   - User Manual:
       - Pipeline Overview: manual/pipeline_overview.md
       - run_handle_data: manual/run_handle_data.md
-      - run_validate: manual/run_validate.md
       - run_identify: manual/run_identify.md
-      - models: manual/models.md
+      - run_validate: manual/run_validate.md
+      - run_plot: manual/run_plot.md
+      - Model: manual/model.md
+      - Solver: manual/solver.md
+      - Metric: manual/metric.md
       - Documentation: manual/documentation.md
   - Theory:
       - Models & Solvers: theory/models_solvers.md

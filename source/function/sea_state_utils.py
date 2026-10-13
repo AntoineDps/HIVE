@@ -10,7 +10,7 @@ def eta2all(t, eta, freq="f", wave_type="irr", S_type="JONSWAP", gamma=3.3):
     Te, Hs = S2param(x, S_fft_filt, freq=freq)
     J = Eflux(Te, Hs, wave_type)
     eps = steepness(Te, Hs)
-    S_th = param2S(Te, Hs, x, gamma=gamma, type=S_type)
+    S_th = param2S(Te, Hs, x, freq=freq, gamma=gamma, type=S_type)
 
     if freq == "w":
         x_type = "w"
@@ -69,7 +69,7 @@ def eta2S(t, eta, freq="f"):
     noverlap = 1024
 
     f_welch, S_f_welch = signal.welch(
-        eta.to_numpy(),
+        np.asarray(eta),
         fs=fs,
         window="hann",
         nperseg=nperseg,

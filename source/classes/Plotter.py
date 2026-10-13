@@ -344,7 +344,7 @@ class Plotter:
 
         if title:
             fig.suptitle(title)
-        plt.tight_layout()
+        plt.subplots_adjust(right=0.87)
         if save_path:
             Plotter._save(fig, save_path, name, suffix)
         # do NOT close — let plt.show() in run_plots display it
