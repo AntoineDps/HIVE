@@ -22,7 +22,7 @@
   "plot_options": {
     "states": true,
     "forces": false,
-    "variable": ["x", "xdot"],
+    "variable": ["x", "xdot", "fr_damp"],
     "metrics": true
   }
 }

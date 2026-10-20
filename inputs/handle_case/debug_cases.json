@@ -1,0 +1,26 @@
+{
+  "wave_type": "irr",
+  "cut_time": [30, 0],
+  "duration": null,
+  "hydro_sphere_pkl": "r5",
+  "dt": 0.05,
+  "cases": [
+  {
+    "T": 6.5,
+    "H": 2.0,
+    "damping": 120000,
+    "stiffness": -430000,
+    "tag": "example",
+    "plot": true
+  }
+],
+  "plot_options": {
+    "sea_state": false,
+    "power": false,
+    "dynamics": false,
+    "hydro": true,
+    "3d": false,
+    "variable": ["fg", "xdot", "fr_damp"],
+    "force_cfd_vs_bem": true
+  }
+}

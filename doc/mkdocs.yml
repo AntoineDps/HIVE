@@ -43,6 +43,4 @@ nav:
       - Solver: manual/solver.md
       - Metric: manual/metric.md
       - Documentation: manual/documentation.md
-  - Theory:
-      - Models & Solvers: theory/models_solvers.md
   - Roadmap: roadmap.md

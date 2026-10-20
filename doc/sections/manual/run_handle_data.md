@@ -167,24 +167,25 @@ data/handled/<name>/
 | `fi` | N | Inertia force |
 | `Sw` | m² | Wetted surface area (no η) |
 | `Vs` | m³ | Submerged volume (no η) |
-| `fhs_nl` | N | Nonlinear hydrostatic force (no η) |
-| `fb_nl` | N | Nonlinear buoyancy including gravity (no η) |
+| `fhs_nl` | N | Nonlinear hydrostatic force, including gravity (no η) |
+| `fb_nl` | N | Nonlinear buoyancy (no η) |
 | `Sw_eta` | m² | Wetted surface area (with η) |
 | `Vs_eta` | m³ | Submerged volume (with η) |
-| `fhs_nl_eta` | N | Nonlinear hydrostatic force (with η) |
-| `fb_nl_eta` | N | Nonlinear buoyancy including gravity (with η) |
+| `fhs_nl_eta` | N | Nonlinear hydrostatic force, including gravity (with η) |
+| `fb_nl_eta` | N | Nonlinear buoyancy (with η) |
 | `fb_lin` | N | Linear buoyancy including gravity |
-| `fhs_lin` | N | Linear hydrostatic force |
+| `fhs_lin` | N | Linear hydrostatic force, including gravity |
 | `fe_lin` | N | Linear excitation force (IRF convolution) |
-| `fr` | N | Radiation force (state-space) |
+| `fr_lin` | N | Radiation force (state space and added mass) |
+| `fr_damp` | N | Radiation damping force (state-space) |
 | `fhd_lin_comp` | N | Linear hydrodynamic composite (`fe_lin + fr`) |
 | `fhyd_lin` | N | Total linear fluid force (`fhd_lin_comp + fhs_lin`) |
 | `fhd_lin` | N | Deduced linear hydrodynamic force (`fhyd_cfd − fb_lin`) |
 | `fhd_nl` | N | Deduced nonlinear hydrodynamic force (`fhyd_cfd − fb_nl`) |
-| `fhd_nl_eta` | N | Deduced nonlinear hydrodynamic force with η (`fhyd_cfd − fb_nl_eta`) |
-| `fhd_lin_r` | N | Deduced linear hydrodynamic excl. radiation (`fhyd_cfd − fb_lin − fr`) |
-| `fhd_nl_r` | N | Deduced nonlinear hydrodynamic excl. radiation (`fhyd_cfd − fb_nl − fr`) |
-| `fhd_nl_eta_r` | N | Deduced nonlinear hydrodynamic with η excl. radiation (`fhyd_cfd − fb_nl_eta − fr`) |
+| `fhd_nl_eta_r` | N | Deduced nonlinear hydrodynamic force with η (`fhyd_cfd − fb_nl_eta`) |
+| `fhd_lin` | N | Deduced linear hydrodynamic excl. radiation (`fhyd_cfd − fb_lin − fr`) |
+| `fhd_nl` | N | Deduced nonlinear hydrodynamic excl. radiation (`fhyd_cfd − fb_nl − fr`) |
+| `fhd_nl_eta` | N | Deduced nonlinear hydrodynamic with η excl. radiation (`fhyd_cfd − fb_nl_eta − fr`) |
 | `d` | m | Active draft |
 
 ### wave parameters (data/_wave.csv)

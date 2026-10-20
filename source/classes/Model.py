@@ -107,7 +107,7 @@ class RadiationStateSpace(ForceTerm):
     Pure state function -- no exogenous time-series, no begin_step needed.
     """
 
-    def __init__(self, Ar, Br, Cr, Dr, name="fr"):
+    def __init__(self, Ar, Br, Cr, Dr, name="fr_damp"):
         self.Ar, self.Br, self.Cr, self.Dr = Ar, Br, Cr, Dr
         self.name = name
 
@@ -341,11 +341,18 @@ class Model:
         interpolate=True, regardless of how the term was configured during
         integration. Returns {term.name: array} for all output columns.
         """
+        n = len(t_hist)
         out = {}
         for force in self.forces:
-            out[force.name] = np.array(
-                [force.compute(t, X, interpolate=True) for t, X in zip(t_hist, X_hist)]
-            )
+            out[force.name] = np.asarray(
+                [force.compute(t, X, interpolate=True) for t, X in zip(t_hist, X_hist)],
+                dtype=float,
+            ).reshape(n)
+
+        if self.radiation_term is not None:
+            ma_inf = float(np.squeeze(self.ma_inf))
+            xddot = np.sum(list(out.values()), axis=0) / (self.m + ma_inf)
+            out["fr_lin"] = out[self.radiation_term.name] - ma_inf * xddot
         return out
 
     @classmethod
@@ -421,7 +428,7 @@ class Model:
                 rad_ss["Br"],
                 rad_ss["Cr"],
                 rad_ss["Dr"],
-                name="fr",
+                name="fr_damp",
             )
             forces.append(radiation_term)
             ma_inf = hydro_sphere.ma_inf

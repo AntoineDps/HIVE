@@ -246,7 +246,7 @@ class Metric:
         # find all per-case scalar CSVs (exclude cross_corr, inst_phase, model_stats)
         scalar_files = [
             f
-            for f in sorted(metric_dir.glob("*.csv"))
+            for f in sorted(metric_dir.glob("scalar_*.csv"))
             if not f.stem.startswith(
                 ("cross_corr_", "inst_phase_", "model_stats", "model_summary")
             )
@@ -464,8 +464,8 @@ class Metric:
                 try:
                     df = pd.DataFrame(data["scalars"]).T
                     df.index.name = "model"
-                    df.to_csv(metric_dir / f"{sg}.csv")
-                    log.info("Saved: %s.csv", sg)
+                    df.to_csv(metric_dir / f"scalar_{sg}.csv")
+                    log.info("Saved: scalar_%s.csv", sg)
                 except Exception as e:
                     log.error("Could not save scalar CSV for %s: %s", group, e)
                 for label, vals in data["scalars"].items():

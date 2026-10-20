@@ -14,7 +14,6 @@ from source.classes.Plotter import Plotter
 
 #! check fr
 #! check fe
-# TODO : pbl spectra do not match
 
 # %% CONSTRUCTOR
 
@@ -191,26 +190,27 @@ class DataHandle:
             fhyd_cfd: total nonlinear fluid force from CFD [loaded]
 
             NL:
-            fhs_nl_eta: nonlinear hydrostatic force considering eta [computed]
-            fb_nl_eta: nonlinear hydrostatic force considering eta and including gravity [computed]
-            fhd_nl_eta: nonlinear hydrodynamic force including radiation force, fhyd_cfd - fb_nl_eta [deducted]
-            fhd_nl_eta_r: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_nl_eta - fr [deducted]
+            fhs_nl_eta: nonlinear hydrostatic force considering eta and including gravity [computed]
+            fb_nl_eta: nonlinear buoyancy force considering eta [computed]
+            fhd_nl_eta_r: nonlinear hydrodynamic force considering eta and radiation force, fhyd_cfd - fb_nl_eta [deducted]
+            fhd_nl_eta: nonlinear hydrodynamic force considering eta but not radiation force, fhyd_cfd - fb_nl_eta - fr_lin [deducted]
 
-            fhs_nl: nonlinear hydrostatic force not considering eta [computed]
-            fb_nl: nonlinear hydrostatic force not considering eta and including gravity [computed]
-            fhd_nl: nonlinear hydrodynamic force not considering eta and including radiation force, fhyd_cfd - fb_nl [deducted]
-            fhd_nl_r: nonlinear hydrodynamic force not considering eta and including radiation force, fhyd_cfd - fb_nl - fr [deducted]
+            fhs_nl: nonlinear hydrostatic force not considering eta and including gravity [computed]
+            fb_nl: nonlinear buoyancy force not considering eta [computed]
+            fhd_nl_r: nonlinear hydrodynamic force not considering eta but including radiation force, fhyd_cfd - fb_nl [deducted]
+            fhd_nl: nonlinear hydrodynamic force not considering eta and radiation force, fhyd_cfd - fb_nl - fr_lin [deducted]
 
             LIN:
             fhyd_lin: total linear fluid force from BEM [computed]
-            fhd_lin_comp: equivalent to fe + fr, linear excitation force [computed]
+            fhd_lin_comp: equivalent to fe + fr_lin, linear hydrodynamic force [computed]
             fe_lin : fe from linear convolution [computed]
-            fr_lin : fr from radiation state-space [computed]
-            fhs_lin: linear hydrostatic force [computed]
-            fb_lin: linear hydrostatic force including gravity [computed]
+            fr_lin : total linear radiation force [computed]
+            fr_damp : damping part of radiation from radiation state-space [computed]
+            fhs_lin: linear hydrostatic force (including gravity) [computed]
+            fb_lin: linear buoyancy force [computed]
 
-            fhd_lin_r: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_lin - fr [deducted]
-            fhd_lin: nonlinear hydrodynamic force including radiation force, fhyd_cfd - fb_lin [deducted]
+            fhd_lin: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_lin - fr_lin [deducted]
+            fhd_lin_r: nonlinear hydrodynamic force including radiation force, fhyd_cfd - fb_lin [deducted]
         """
 
         self.S_type = S_type
@@ -254,10 +254,9 @@ class DataHandle:
         self.dataset["xddot"] = np.gradient(self.dataset["xdot"].to_numpy(), self.dt)
 
         if r is not None:
-            m = self.rho * 2 / 3 * r**3
+            m = self.rho * 2 / 3 * np.pi * r**3
             self.dataset["fg"] = -m * self.g
-
-        self.dataset["fi"] = m * self.dataset["xddot"]
+            self.dataset["fi"] = m * self.dataset["xddot"]
 
         # base hydro
         if r is not None:
@@ -266,22 +265,23 @@ class DataHandle:
             h = np.clip(h, 0, 2 * r)
             self.dataset["Sw"] = 2 * np.pi * r * h
             self.dataset["Vs"] = (np.pi * h**2 * (3 * r - h)) / 3
-            self.dataset["fhs_nl"] = self.dataset["Vs"] * self.rho * self.g
-            self.dataset["fb_nl"] = self.dataset["fhs_nl"] + self.dataset["fg"]
+            self.dataset["fb_nl"] = self.dataset["Vs"] * self.rho * self.g
+            self.dataset["fhs_nl"] = self.dataset["fb_nl"] + self.dataset["fg"]
 
             # fhs_nl_eta
             h_eta = r + (self.dataset["eta"] - self.dataset["x"])
             h_eta = np.clip(h_eta, 0, 2 * r)
             self.dataset["Sw_eta"] = 2 * np.pi * r * h_eta
             self.dataset["Vs_eta"] = (np.pi * h_eta**2 * (3 * r - h_eta)) / 3
-            self.dataset["fhs_nl_eta"] = self.dataset["Vs_eta"] * self.rho * self.g
-            self.dataset["fb_nl_eta"] = self.dataset["fhs_nl_eta"] + self.dataset["fg"]
+            self.dataset["fb_nl_eta"] = self.dataset["Vs_eta"] * self.rho * self.g
+            self.dataset["fhs_nl_eta"] = self.dataset["fb_nl_eta"] + self.dataset["fg"]
 
             # fb_lin
-            self.dataset["fb_lin"] = (
-                -(self.dataset["x"] * np.pi * r**2) * self.rho * self.g
+            self.dataset["fhs_lin"] = (
+                -self.dataset["x"] * np.pi * r**2 * self.rho * self.g
             )
-            self.dataset["fhs_lin"] = self.dataset["fb_lin"] - self.dataset["fg"]
+
+            self.dataset["fb_lin"] = self.dataset["fhs_lin"] - self.dataset["fg"]
 
         if hydro_sphere is not None or full_hyd_json_path is not None:
             if hydro_sphere is not None:
@@ -314,45 +314,56 @@ class DataHandle:
             n_states = Ar.shape[0]
 
             z = np.zeros((n_steps, n_states))
-            fr = np.zeros(n_steps)
+            fr_damp = np.zeros(n_steps)
 
             for k in range(1, n_steps):
-                # Forward Euler (or better integrator)
-                z[k] = z[k - 1] + self.dt * (Ar @ z[k - 1] + Br * xdot[k - 1])
+                # RK4 (input linearly interpolated at half step)
+                u0, u1 = xdot[k - 1], xdot[k]
+                uh = 0.5 * (u0 + u1)
+                k1 = Ar @ z[k - 1] + Br * u0
+                k2 = Ar @ (z[k - 1] + 0.5 * self.dt * k1) + Br * uh
+                k3 = Ar @ (z[k - 1] + 0.5 * self.dt * k2) + Br * uh
+                k4 = Ar @ (z[k - 1] + self.dt * k3) + Br * u1
+                z[k] = z[k - 1] + self.dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
-                fr[k] = Cr @ z[k] + Dr * xdot[k]
+                fr_damp[k] = Cr @ z[k] + Dr * xdot[k]
 
-            self.dataset["fr"] = -(fr + ma_inf * self.dataset["xddot"])
+            self.dataset["fr_damp"] = -fr_damp
+            self.dataset["fr_lin"] = -(fr_damp + ma_inf * self.dataset["xddot"])
 
             # fhd_lin, fhyd_lin
-            self.dataset["fhd_lin_comp"] = self.dataset["fe_lin"] + self.dataset["fr"]
+            self.dataset["fhd_lin_comp"] = (
+                self.dataset["fe_lin"] + self.dataset["fr_lin"]
+            )
             self.dataset["fhyd_lin"] = (
-                self.dataset["fhd_lin_comp"] + self.dataset["fhs_lin"]
+                self.dataset["fhd_lin_comp"] + self.dataset["fb_lin"]
             )
 
         # deduced hydro
         if r is not None:
-            self.dataset["fhd_lin"] = self.dataset["fhyd_cfd"] - self.dataset["fb_lin"]
-            self.dataset["fhd_nl"] = self.dataset["fhyd_cfd"] - self.dataset["fb_nl"]
-            self.dataset["fhd_nl_eta"] = (
+            self.dataset["fhd_lin_r"] = (
+                self.dataset["fhyd_cfd"] - self.dataset["fb_lin"]
+            )
+            self.dataset["fhd_nl_r"] = self.dataset["fhyd_cfd"] - self.dataset["fb_nl"]
+            self.dataset["fhd_nl_eta_r"] = (
                 self.dataset["fhyd_cfd"] - self.dataset["fb_nl_eta"]
             )
 
             if hydro_sphere is not None or full_hyd_json_path is not None:  #!
-                self.dataset["fhd_lin_r"] = (
+                self.dataset["fhd_lin"] = (
                     self.dataset["fhyd_cfd"]
                     - self.dataset["fb_lin"]
-                    - self.dataset["fr"]
+                    - self.dataset["fr_lin"]
                 )
-                self.dataset["fhd_nl_r"] = (
+                self.dataset["fhd_nl"] = (
                     self.dataset["fhyd_cfd"]
                     - self.dataset["fb_nl"]
-                    - self.dataset["fr"]
+                    - self.dataset["fr_lin"]
                 )
-                self.dataset["fhd_nl_eta_r"] = (
+                self.dataset["fhd_nl_eta"] = (
                     self.dataset["fhyd_cfd"]
                     - self.dataset["fb_nl_eta"]
-                    - self.dataset["fr"]
+                    - self.dataset["fr_lin"]
                 )
 
         # active draft
@@ -696,6 +707,7 @@ class DataHandle:
                 objs,
                 y=var,
                 ylabel=var,
+                title=f"{var}  —  {name}" if name else var,
                 save_path=save_path,
                 name=name,
                 suffix=var,
@@ -891,7 +903,7 @@ class DataHandle:
             "eta": (["eta"], "eta [m]", "Free surface elevation", "eta"),
             # linear force components: radiation (incl. added mass), hydrostatic, excitation
             "lin_force": (
-                ["fr", "fb_lin", "fe_lin"],
+                ["fr_lin", "fhs_lin", "fe_lin"],
                 "Force [N]",
                 "Linear force components",
                 "lin_force",
@@ -899,14 +911,14 @@ class DataHandle:
             # CFD-side force breakdown: raw loaded force, deduced hydrodynamic
             # (still includes radiation/added-mass), deduced nonlinear hydrostatic
             "cfd_force": (
-                ["fhyd_cfd", "fhd_nl_eta", "fb_nl_eta"],
+                ["fhyd_cfd", "fhd_nl_eta_r", "fhs_nl_eta", "fb_nl_eta"],
                 "Force [N]",
                 "CFD force components",
                 "cfd_force",
             ),
             # linear vs nonlinear hydrostatic, both including the gravity/mass term
             "hs_lin_vs_nl": (
-                ["fb_lin", "fb_nl_eta"],
+                ["fhs_lin", "fhs_nl_eta"],
                 "Force [N]",
                 "Linear vs nonlinear hydrostatic force (incl. gravity)",
                 "hs_lin_vs_nl",
@@ -914,7 +926,7 @@ class DataHandle:
             # linear excitation+radiation combo (fe+fr) vs its CFD-deduced
             # nonlinear equivalent (CFD force minus nonlinear hydrostatic)
             "fe_lin_vs_nl": (
-                ["fhd_lin_comp", "fhd_nl_eta"],
+                ["fhd_lin_comp", "fhd_nl_eta_r"],
                 "Force [N]",
                 "Linear (fe + fr) vs nonlinear hydrodynamic force",
                 "fe_lin_vs_nl",

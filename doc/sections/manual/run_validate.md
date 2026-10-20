@@ -141,7 +141,8 @@ fb_lin,fr,fe_lin,fs_pto,fd_pto,fpto,Pabs
 | `Pabs` | W | Instantaneous absorbed power (`Pd + Ps`) |
 | `fb_lin` | N | Linear buoyancy including gravity |
 | `fe_lin` | N | Linear excitation force (IRF convolution) |
-| `fr` | N | Radiation force (state-space) |
+| `fr_lin` | N | Radiation force (state space and added mass) |
+| `fr_damp` | N | Radiation damping force (state-space) |
 
 ### metric (metric/_.csv)
 

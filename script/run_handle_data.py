@@ -366,7 +366,6 @@ def main():
 
     log.info("Done.")
     plt.show()
-    a = 2  #!
 
 
 if __name__ == "__main__":
