@@ -1,0 +1,35 @@
+{
+  "scheme": "pi_gain",
+  "waves_train": [
+    {
+      "type": "synthetic",
+      "type_wave": "reg",
+      "T": 7.0,
+      "H": 2.0,
+      "duration": 150
+    }
+  ],
+  "base_model": "t_syn_lin",
+  "scheme_params": {
+    "method": [
+      "analytical",
+      "opt",
+      "grid"
+    ],
+    "B_min": 0,
+    "B_max": 400000,
+    "K_min": -600000,
+    "K_max": 200000,
+    "n_B": 5,
+    "n_K": 5
+  },
+  "solver": {
+    "method": "RK4",
+    "dt": 0.05,
+    "interpolation": {
+      "eta_hs": true,
+      "fe": true,
+      "cfd": true
+    }
+  }
+}

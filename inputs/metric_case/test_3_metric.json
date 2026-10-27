@@ -1,0 +1,10 @@
+{
+  "validated_case": "test_3_dt",
+  "plot_options": {
+    "states": true
+  },
+  "reference": {
+    "model": "lin_syn",
+    "solver": "RK4 dt=0.01"
+  }
+}

@@ -13,18 +13,19 @@ from source.config import DATA_DIR, MODEL_DIR
 # Author:          Antoine
 # Collaborator:
 # Date created:    04/2026
-# Data:            WAMIT output in data/bem/<name>/
+# Data:            WAMIT output in data/bem/<name_input>/
 # Project:         surrogate_hydro
 #
 # Inputs:
-# - [name, r]: object name and radius
+# - [name_input, name_output, r]: WAMIT folder/file name, output (pkl) name,
+#   radius. Several outputs from one WAMIT run, e.g. meshes: r5_m20, r5_m40
 # - [rho, g, ulen]: density, gravity, WAMIT length scale (dimensionalisation)
 # - [n_state, rad_tol]: radiation state space fit (max order, tolerance)
 # - [mesh, n_phi, n_theta]: mesh flag and mesh parameters
 #
-# Outputs (source/models/bem/<name>/):
-# - [<name>.pkl]: HydroSphere object
-# - [<name>_*.png]: hydro coefficients, excitation (total vs FK + diffraction),
+# Outputs (source/models/bem/<name_output>/):
+# - [<name_output>.pkl]: HydroSphere object
+# - [<name_output>_*.png]: hydro coefficients, excitation (total vs FK + diffraction),
 #   excitation IRF, radiation fit, PI gains, mesh
 #
 # Dependencies:
@@ -35,11 +36,12 @@ from source.config import DATA_DIR, MODEL_DIR
 # %% INPUT
 
 # buoy
-name = "r5"
+name_input = "r5"
+name_output = "r5_m80"
 r = 5
 
-# WAMIT output: data/bem/<name>/<name>.1, .3, .3fk, .3sc, _JR.3, _KR.1
-wamit_dir = DATA_DIR / "bem" / name
+# WAMIT output: data/bem/<name_input>/<name_input>.1, .3, .3fk, .3sc, _JR.3, _KR.1
+wamit_dir = DATA_DIR / "bem" / name_input
 rho = 1025
 g = 9.81
 ulen = 1.0
@@ -51,19 +53,20 @@ rad_tol = 1e-4
 
 # mesh
 mesh = True
-n_phi = 40
-n_theta = 40
+n_phi = 80
+n_theta = 80
 
 # plots: shown on screen (always saved)
-show_plots = True
+show_plots = False
 
-# output saving: source/models/bem/<name>/<name>.pkl
+# output saving: source/models/bem/<name_output>/<name_output>.pkl
 out_path = MODEL_DIR / "bem"
 
 # %% INITIALIZE HYDROSPHERE
 
 HS = HydroSphere(
-    name,
+    name_input,
+    name_output,
     r,
     wamit_dir,
     rho=rho,

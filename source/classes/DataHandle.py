@@ -379,6 +379,8 @@ class DataHandle:
             # total force on the body from the CFD: fluid force + weight
             if "fhyd_cfd" in self.dataset.columns:
                 self.dataset["ftot"] = self.dataset["fhyd_cfd"] + self.dataset["fg"]
+                # role column shared with the models (total fluid force, no gravity)
+                self.dataset["F_hyd"] = self.dataset["fhyd_cfd"]
             self.dataset["fi"] = m * self.dataset["xddot"]
 
         # base hydro

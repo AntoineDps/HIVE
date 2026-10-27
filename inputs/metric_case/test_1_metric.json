@@ -1,0 +1,16 @@
+{
+  "validated_case": "test_1_physics",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "metrics": true,
+    "variable": [
+      [
+        "fhyd_cfd",
+        "F_hyd"
+      ],
+      "F_static",
+      "F_exc"
+    ]
+  }
+}

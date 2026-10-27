@@ -1,0 +1,8 @@
+{
+  "validated_case": "test_2_cfd_force",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "metrics": true
+  }
+}

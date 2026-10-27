@@ -1,0 +1,8 @@
+{
+  "validated_case": "test_6_interp",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "metrics": true
+  }
+}

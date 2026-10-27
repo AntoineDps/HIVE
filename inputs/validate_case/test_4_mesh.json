@@ -1,0 +1,41 @@
+{
+  "models": [
+    {
+      "name": "nlfk_x_mesh_10"
+    },
+    {
+      "name": "nlfk_x_mesh_20"
+    },
+    {
+      "name": "nlfk_x_mesh_40"
+    },
+    {
+      "name": "nlfk_x_mesh_60"
+    },
+    {
+      "name": "nlfk_x_mesh_80"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "synthetic",
+      "wave_type": "irr",
+      "T": 6.5,
+      "H": 2.0,
+      "gamma": 3.3,
+      "duration": 150,
+      "dt": 0.05
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "eta_hs": true,
+        "fe": true,
+        "cfd": true
+      }
+    }
+  ]
+}

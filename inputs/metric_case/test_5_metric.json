@@ -1,0 +1,11 @@
+{
+  "validated_case": "test_5_ncomp",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "metrics": true
+  },
+  "reference": {
+    "model": "t_syn_ncomp_all"
+  }
+}

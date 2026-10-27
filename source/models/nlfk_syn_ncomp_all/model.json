@@ -1,0 +1,22 @@
+{
+  "name": "nlfk_syn_ncomp_all",
+  "description": "Full nonlinear FK eta(x,t), all wave components",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "radiation": "state_space",
+    "pressure_field": {
+      "type": "airy_x",
+      "n_wave_components": "all"
+    },
+    "diffraction": "linear_conv",
+    "pto": {
+      "stiffness": -430000,
+      "damping": 120000
+    }
+  }
+}

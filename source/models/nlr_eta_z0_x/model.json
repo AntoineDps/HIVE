@@ -1,0 +1,22 @@
+{
+  "name": "nlr_eta_z0_x",
+  "description": "Nonlinear static under eta(x,t) with ref z=0 (mesh)",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": "nonlinear_eta_z0_x",
+    "radiation": "state_space",
+    "fk": "linear_conv",
+    "diffraction": "linear_conv",
+    "pressure_field": null,
+    "drag": null,
+    "pto": {
+      "stiffness": "cfd",
+      "damping": "cfd"
+    }
+  }
+}

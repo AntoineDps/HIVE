@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+
+# all figures are kept open on purpose (shown together at the end)
+plt.rcParams["figure.max_open_warning"] = 0
 import pandas as pd
 
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR, OUT_DIR

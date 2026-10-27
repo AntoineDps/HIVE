@@ -1,0 +1,65 @@
+{
+  "models": [
+    {
+      "name": "lin_syn"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "synthetic",
+      "wave_type": "irr",
+      "T": 6.5,
+      "H": 2.0,
+      "gamma": 3.3,
+      "duration": 150,
+      "dt": 0.01
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.01,
+      "interpolation": {
+        "eta_hs": true,
+        "fe": true,
+        "cfd": true
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "eta_hs": true,
+        "fe": true,
+        "cfd": true
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.1,
+      "interpolation": {
+        "eta_hs": true,
+        "fe": true,
+        "cfd": true
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.5,
+      "interpolation": {
+        "eta_hs": true,
+        "fe": true,
+        "cfd": true
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 1.2,
+      "interpolation": {
+        "eta_hs": true,
+        "fe": true,
+        "cfd": true
+      }
+    }
+  ]
+}

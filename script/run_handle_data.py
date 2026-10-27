@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR
 from source.classes.DataHandle import DataHandle
+from source.classes.Model import parse_n_wave_components
 from source.classes.Plotter import Plotter
 from source.classes.Wave import Wave
 
@@ -73,7 +74,7 @@ class CaseConfig:
     hydro_sphere_pkl: str
     dt: Optional[float]
     wave_energy_fraction: Optional[float]  # energy band kept by the decomposition
-    n_wave_components: Optional[int]  # components of the CFD-side FK force
+    n_wave_components: Optional[int]  # components of the CFD-side FK force (None = all)
     cases: list
     plot_options: dict
 
@@ -92,7 +93,9 @@ def load_config(config_path: Path) -> CaseConfig:
         wave_energy_fraction=raw.get(
             "wave_energy_fraction", Wave.DEFAULT_ENERGY_FRACTION
         ),
-        n_wave_components=raw.get("n_wave_components"),
+        n_wave_components=parse_n_wave_components(
+            raw["n_wave_components"], "handle case"
+        ),
         cases=raw["cases"],
         plot_options=raw.get("plot_options", {}),
     )

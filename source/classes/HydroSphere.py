@@ -23,7 +23,7 @@ from source.function.get_ccPIgains import get_ccPIgains
 # Date created:    06/2026
 # Project:         surrogate_hydro
 #
-# WAMIT files read from <wamit_dir>/<name><ext> (heave, mode 3):
+# WAMIT files read from <wamit_dir>/<name_input><ext> (heave, mode 3):
 #   .1     : w, I, J, A_bar, B_bar    (special rows, period convention:
 #            -1 -> zero frequency (A_0), 0 -> infinite frequency (A_inf))
 #   .3     : w, beta, I, mod, pha, Re, Im   total excitation (diffraction method)
@@ -63,7 +63,8 @@ class HydroSphere:
 
     def __init__(
         self,
-        name,
+        name_input,
+        name_output,
         r,
         wamit_dir,
         rho=1025.0,
@@ -73,8 +74,9 @@ class HydroSphere:
         rad_tol=1e-4,
     ):
         """
-        name       : object name: WAMIT files <wamit_dir>/<name>.*, pkl and
-                     plots saved as <name>
+        name_input : WAMIT file name: files <wamit_dir>/<name_input>.*
+        name_output: object name: pkl saved as <name_output>/<name_output>.pkl,
+                     plots as <name_output>_*.png
         r          : sphere radius [m]
         wamit_dir  : folder with the WAMIT output files
         rho, g     : water density, gravity (dimensionalisation, mass,
@@ -84,7 +86,8 @@ class HydroSphere:
         rad_tol    : radiation fit tolerance (NMSE): lowest stable order
                      reaching it is kept
         """
-        self.name = name
+        self.name_input = name_input
+        self.name = name_output
         self.r = r
         self.rho = rho
         self.g = g
@@ -113,7 +116,7 @@ class HydroSphere:
     # %% WAMIT
 
     def _file(self, ext):
-        return self.wamit_dir / f"{self.name}{ext}"
+        return self.wamit_dir / f"{self.name_input}{ext}"
 
     def _read_excitation(self, ext):
         """Heave excitation coefficient (complex, dimensional) from .3/.3fk/.3sc,
@@ -136,11 +139,7 @@ class HydroSphere:
         L3 = self.ulen**3
 
         # added mass, radiation damping (.1)
-        rows = [
-            r
-            for r in _read_wamit(self._file(".1"))
-            if int(r[1]) == 3 and int(r[2]) == 3
-        ]
+        rows = [r for r in _read_wamit(self._file(".1")) if int(r[1]) == 3 and int(r[2]) == 3]
         inf_rows = [r for r in rows if r[0] == 0]  # zero period
         zero_rows = [r for r in rows if r[0] == -1]  # infinite period
         if not inf_rows:
@@ -190,18 +189,13 @@ class HydroSphere:
         for _ in range(n_iter):
             # N(s) - h * sum_k a_k s^k = h * s^n   (weighted by 1/|D_prev|)
             M = np.hstack(
-                [
-                    np.vander(s, n, increasing=True),
-                    -h[:, None] * np.vander(s, n, increasing=True),
-                ]
+                [np.vander(s, n, increasing=True), -h[:, None] * np.vander(s, n, increasing=True)]
             )
             rhs = h * s**n
             Mw = M * weight[:, None]
             rw = rhs * weight
             sol, *_ = np.linalg.lstsq(
-                np.vstack([Mw.real, Mw.imag]),
-                np.concatenate([rw.real, rw.imag]),
-                rcond=None,
+                np.vstack([Mw.real, Mw.imag]), np.concatenate([rw.real, rw.imag]), rcond=None
             )
             b, a = sol[:n], sol[n:]
             D = s**n + np.vander(s, n, increasing=True) @ a
@@ -231,9 +225,7 @@ class HydroSphere:
                 continue
             _, H_fit = signal.freqs(num, den, worN=self.w)
             err = float(np.mean(np.abs(H_fit - H) ** 2) / np.mean(np.abs(H) ** 2))
-            fits.append(
-                {"order": order, "nmse": err, "num": num, "den": den, "H_fit": H_fit}
-            )
+            fits.append({"order": order, "nmse": err, "num": num, "den": den, "H_fit": H_fit})
         if not fits:
             raise RuntimeError("No stable radiation state space found")
         ok = [f for f in fits if f["nmse"] <= rad_tol]
@@ -270,20 +262,15 @@ class HydroSphere:
         dw = min(float(np.min(np.diff(w))) / 4, np.pi / (20 * float(np.max(np.abs(t)))))
         w_f = np.arange(0.0, w[-1] + dw / 2, dw)
         w_ext = np.concatenate([[0.0], w])
-        X_f = np.interp(
-            w_f, w_ext, np.concatenate([[X[0].real], X.real])
-        ) + 1j * np.interp(w_f, w_ext, np.concatenate([[0.0], X.imag]))
+        X_f = np.interp(w_f, w_ext, np.concatenate([[X[0].real], X.real])) + 1j * np.interp(
+            w_f, w_ext, np.concatenate([[0.0], X.imag])
+        )
         K = np.empty(len(t))
         for i0 in range(0, len(t), 200):  # chunks: limit memory
             tc = t[i0 : i0 + 200]
-            K[i0 : i0 + 200] = (
-                np.trapezoid(
-                    np.real(X_f[None, :] * np.exp(1j * w_f[None, :] * tc[:, None])),
-                    w_f,
-                    axis=1,
-                )
-                / np.pi
-            )
+            K[i0 : i0 + 200] = np.trapezoid(
+                np.real(X_f[None, :] * np.exp(1j * w_f[None, :] * tc[:, None])), w_f, axis=1
+            ) / np.pi
         return K
 
     def compute_excitation_irf(self):
@@ -312,12 +299,8 @@ class HydroSphere:
         IRF vs F2T), radiation fit, A_inf vs hemisphere value 0.5*rho*V."""
         Fsum = self.Ffk + self.Fdiff
         return {
-            "coef_fk_diff_vs_total_max_rel": float(
-                np.max(np.abs(Fsum - self.Fe)) / np.max(np.abs(self.Fe))
-            ),
-            "irf_fk_diff_vs_f2t_nrmse": self._nrmse(
-                self.fk_irf + self.diff_irf, self.fe_irf
-            ),
+            "coef_fk_diff_vs_total_max_rel": float(np.max(np.abs(Fsum - self.Fe)) / np.max(np.abs(self.Fe))),
+            "irf_fk_diff_vs_f2t_nrmse": self._nrmse(self.fk_irf + self.diff_irf, self.fe_irf),
             "irf_python_total_vs_f2t_nrmse": self._nrmse(
                 self.excitation_irf(self.w, self.Fe, self.t_irf), self.fe_irf
             ),
@@ -335,7 +318,9 @@ class HydroSphere:
             f"[{self.w[0]:.3f}, {self.w[-1]:.3f}] rad/s\n"
             f"  FK + diff vs total coefficient : max rel. error {c['coef_fk_diff_vs_total_max_rel']:.2e}\n"
             f"  FK + diff IRF vs F2T total IRF : NRMSE {c['irf_fk_diff_vs_f2t_nrmse']:.2e}\n"
+            f"  Python total IRF vs F2T IRF    : NRMSE {c['irf_python_total_vs_f2t_nrmse']:.2e}\n"
             f"  radiation state space          : order {c['rad_order']}, NMSE {c['rad_fit_nmse']:.2e}\n"
+            f"  A_inf / (0.5 rho V)            : {c['ma_inf_over_half_rhoV']:.3f} "
             f"(floating hemisphere: 1.000)"
         )
         return checks
@@ -531,9 +516,7 @@ class HydroSphere:
         axes[1].set_ylabel("phase [rad]")
         axes[1].set_xlabel("omega [rad/s]")
         axes[2].plot(self.t_rad_irf, self.rad_irf, label="F2T _KR.1")
-        axes[2].plot(
-            self.t_rad_irf, self.rad_ss_irf(self.t_rad_irf), "--", label="state space"
-        )
+        axes[2].plot(self.t_rad_irf, self.rad_ss_irf(self.t_rad_irf), "--", label="state space")
         axes[2].set_ylabel("K_rad(t) [N/m]")
         axes[2].set_xlabel("t [s]")
         axes[2].legend()
@@ -688,8 +671,8 @@ class HydroSphere:
     # %% SAVE
 
     def save(self, out_dir):
-        """Save <out_dir>/<name>/<name>.pkl and return that folder (the plots
-        go in the same folder)."""
+        """Save <out_dir>/<name_output>/<name_output>.pkl and return that
+        folder (the plots go in the same folder)."""
         folder = Path(out_dir) / self.name
         folder.mkdir(parents=True, exist_ok=True)
         file_path = folder / f"{self.name}.pkl"

@@ -94,10 +94,15 @@ class Plotter:
         variables = [y] if isinstance(y, str) else list(y)
         multi = len(variables) > 1
 
+        # a column may exist in only some objects (e.g. fhyd_cfd in the CFD
+        # reference, F_hyd in the models): warn only if no object has it
+        for col in [x] + variables:
+            if not any(col in obj.dataset.columns for obj in objs):
+                print(f"Warning: '{col}' not recognized")
+
         series = []
         for obj in objs:
             if x not in obj.dataset.columns:
-                print(f"Warning: '{x}' not recognized")
                 continue
             x_data = obj.dataset[x]
 
@@ -112,8 +117,6 @@ class Plotter:
 
                     label = f"{var} - {obj.label}" if multi else obj.label
                     series.append((x_data, data, label))
-                else:
-                    print(f"Warning: '{var}' not recognized")
 
         Plotter.plot_lines(
             series,

@@ -1,0 +1,25 @@
+{
+  "name": "nlfk_x_mesh_10",
+  "description": "Full nonlinear FK eta(x,t), mesh 10x10",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m10",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": null,
+    "radiation": "state_space",
+    "fk": null,
+    "diffraction": "linear_conv",
+    "pressure_field": {
+      "type": "airy_x",
+      "n_wave_components": 30
+    },
+    "drag": null,
+    "pto": {
+      "stiffness": -430000,
+      "damping": 120000
+    }
+  }
+}

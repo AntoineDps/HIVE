@@ -1,0 +1,11 @@
+{
+  "validated_case": "test_4_mesh",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "metrics": true
+  },
+  "reference": {
+    "model": "nlfk_mesh_80"
+  }
+}

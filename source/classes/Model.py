@@ -77,7 +77,6 @@ FORCE_TERM_KEYS = (
     "pressure_field",
     "drag",
     "pto",
-    "n_wave_components",
 )
 
 # solver.interpolation keys (anything else is an error)
@@ -90,6 +89,18 @@ PANEL_TYPES = {
     "fk": {"nonlinear", "nonlinear_x"},
     "pressure_field": {"airy", "airy_x"},
 }
+
+
+def parse_n_wave_components(value, where):
+    """n_wave_components input: a positive integer, or "all" (every wave
+    component). Returns the int, or None for "all". Anything else is an error."""
+    if value == "all":
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    raise ValueError(
+        f'{where}: n_wave_components must be a positive integer or "all", got {value!r}'
+    )
 
 
 def _uses_panels(ft):
@@ -177,7 +188,15 @@ class RestoringNonlinear(ForceTerm):
     """
 
     def __init__(
-        self, r, rho, g, m, eta=None, interpolate=True, reference="eta", name="fhs_nl_eta"
+        self,
+        r,
+        rho,
+        g,
+        m,
+        eta=None,
+        interpolate=True,
+        reference="eta",
+        name="fhs_nl_eta",
     ):
         if reference not in ("eta", "z0"):
             raise ValueError("reference must be 'eta' or 'z0'")
@@ -496,7 +515,9 @@ class Model:
             i = 2
             while f"{name}_{i}" in out:
                 i += 1
-            log.warning("Duplicate force column '%s' -- saved as '%s_%d'", name, name, i)
+            log.warning(
+                "Duplicate force column '%s' -- saved as '%s_%d'", name, name, i
+            )
             return f"{name}_{i}"
 
         roles = {}  # output column -> role
@@ -513,7 +534,10 @@ class Model:
             else:
                 name = _unique(force.name)
                 out[name] = np.asarray(
-                    [force.compute(t, X, interpolate=True) for t, X in zip(t_hist, X_hist)],
+                    [
+                        force.compute(t, X, interpolate=True)
+                        for t, X in zip(t_hist, X_hist)
+                    ],
                     dtype=float,
                 ).reshape(n)
                 roles[name] = force.role
@@ -591,12 +615,6 @@ class Model:
         radiation_term = None
         n_radiation_states = 0
 
-        if "n_wave_components" in ft:
-            log.warning(
-                "force_terms.n_wave_components is ignored -- set it per term, e.g. "
-                '"fk": {"type": "nonlinear_x", "n_wave_components": 100}'
-            )
-
         rest_type, rest_p = term_spec(ft.get("restoring"))
         rad_type, rad_p = term_spec(ft.get("radiation"))
         fk_type, fk_p = term_spec(ft.get("fk"))
@@ -616,15 +634,25 @@ class Model:
                 )
 
         def _panel(surface, static, dynamic, params, interp_key, sname, dname):
-            n_max = params.get("n_wave_components")
-            if not dynamic and n_max is not None:
-                log.warning(
-                    "n_wave_components ignored for a static-only term: the wetted "
-                    "surface always uses the full wave"
-                )
-            unknown = set(params) - {"n_wave_components"}
+            # dynamic pressure: n_wave_components required (int or "all");
+            # static-only: no parameter (the wetted surface always uses the
+            # full wave)
+            allowed = {"n_wave_components"} if dynamic else set()
+            what = dname or sname
+            unknown = set(params) - allowed
             if unknown:
-                log.warning("Unknown force term parameter(s) ignored: %s", unknown)
+                raise ValueError(
+                    f"{what}: unknown parameter(s) {sorted(unknown)}. "
+                    f"Available: {sorted(allowed) or 'none'}"
+                )
+            n_max = None
+            if dynamic:
+                if "n_wave_components" not in params:
+                    raise ValueError(
+                        f"{what}: missing parameter 'n_wave_components' "
+                        '(positive integer or "all")'
+                    )
+                n_max = parse_n_wave_components(params["n_wave_components"], what)
             return PanelPressure(
                 hydro_sphere.panels,
                 rho,
@@ -634,7 +662,7 @@ class Model:
                 static=static,
                 dynamic=dynamic,
                 wave_components=wave_components,
-                n_max=n_max if dynamic else None,
+                n_max=n_max,
                 eta_t=eta_t,
                 eta_values=eta_values,
                 interpolate=interpolation.get(interp_key, True) if interp_key else True,
@@ -743,7 +771,10 @@ class Model:
             """Linear convolution of the measured eta with a BEM IRF."""
             series = fe_conv(eta_values, irf, eta_t, hydro_sphere.t_irf, resample="irf")
             return ExcitationLinearConv(
-                series, eta_t, interpolate=interpolation.get(interp_key, True), name=name
+                series,
+                eta_t,
+                interpolate=interpolation.get(interp_key, True),
+                name=name,
             )
 
         # Froude-Krylov (dynamic incident-wave pressure; interpolation key "fe")
@@ -901,7 +932,11 @@ class Model:
         fk_type = term_spec(ft.get("fk"))[0]
         diff_type = term_spec(ft.get("diffraction"))[0]
         pf_type = term_spec(ft.get("pressure_field"))[0]
-        if fk_type in ("linear_conv", "nonlinear", "nonlinear_x") or diff_type == "linear_conv" or pf_type:
+        if (
+            fk_type in ("linear_conv", "nonlinear", "nonlinear_x")
+            or diff_type == "linear_conv"
+            or pf_type
+        ):
             t_irf = hydro_sphere.t_irf
             # positive side: causal warmup
             t_warmup = max(t_warmup, float(t_irf[-1]))
