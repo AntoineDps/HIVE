@@ -1,0 +1,10 @@
+{
+  "validated_case": "example_validate",
+  "reference": "cfd",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "variable": ["fr_lin", "fr_damp"],
+    "metrics": true
+  }
+}

@@ -1,47 +1,103 @@
 import numpy as np
-import json
 import matplotlib.pyplot as plt
 import pandas as pd
 import pickle
 from pathlib import Path
+from scipy import signal
+from scipy.linalg import expm
 
 from source.function.get_ccPIgains import get_ccPIgains
-from source.function.load_hydro_json import load_hydro_json
 
 """
 # -------------------------------------------------------------------------
 # Name:            HydroSphere.py
-# Description:     Class for hydrodynamic body, including methods to load hydrodynamic data,
-#                   compute PI controller gains, and plot hydrodynamic coefficients and
-#                   impulse response function. Also includes methods to generate and visualize a sphere panel mesh.
+# Description:     Class for hydrodynamic body. Reads the WAMIT output
+#                   directly (added mass, radiation damping, excitation total /
+#                   Froude-Krylov / diffraction coefficients, F2T IRFs), fits
+#                   the radiation state space, computes the FK and diffraction
+#                   excitation IRFs, computes PI controller gains, generates the
+#                   sphere panel mesh, and plots / saves all of it.
 #
 # Author:          Antoine
 # Collaborator:    Bona
 # Date created:    06/2026
 # Project:         surrogate_hydro
+#
+# WAMIT files read from <wamit_dir>/<name><ext> (heave, mode 3):
+#   .1     : w, I, J, A_bar, B_bar    (special rows, period convention:
+#            -1 -> zero frequency (A_0), 0 -> infinite frequency (A_inf))
+#   .3     : w, beta, I, mod, pha, Re, Im   total excitation (diffraction method)
+#   .3fk   : same, Froude-Krylov part
+#   .3sc   : same, scattering (= diffraction) part
+#   _JR.3  : t, K   excitation IRF from F2T (total)
+#   _KR.1  : t, K   radiation IRF from F2T
+# The first column of the numeric files is the angular frequency w (WAMIT
+# output in frequency). Header lines are skipped. Dimensional values
+# (g, L = ulen: inputs, same as used in WAMIT):
+#   A = A_bar*rho*L^3,  B = B_bar*rho*w*L^3,  X = X_bar*rho*g*L^2,
+#   K_exc = K_bar*rho*g*L^2,  K_rad = K_bar*rho*L^3
 # -------------------------------------------------------------------------
 """
 
 
+def _read_wamit(path):
+    """Rows of a WAMIT numeric output file as lists of floats (rows may have
+    different lengths, e.g. the w = 0 / infinite rows of the .1 file)."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"WAMIT file not found: {path}")
+    rows = []
+    with open(path) as f:
+        for line in f:
+            try:
+                rows.append([float(v) for v in line.replace("D", "E").split()])
+            except ValueError:
+                continue  # header line
+    return [r for r in rows if r]
+
+
 class HydroSphere:
     """
-    Class for hydrodynamic body
+    Class for hydrodynamic body (heave sphere)
     """
 
-    def __init__(self, r, full_hyd_file_path, mesh=None):
+    def __init__(
+        self,
+        name,
+        r,
+        wamit_dir,
+        rho=1025.0,
+        g=9.81,
+        ulen=1.0,
+        n_state=6,
+        rad_tol=1e-4,
+    ):
         """
-        Constructor for hydrodynamic body
+        name       : object name: WAMIT files <wamit_dir>/<name>.*, pkl and
+                     plots saved as <name>
+        r          : sphere radius [m]
+        wamit_dir  : folder with the WAMIT output files
+        rho, g     : water density, gravity (dimensionalisation, mass,
+                     stiffness)
+        ulen       : WAMIT length scale ULEN (dimensionalisation)
+        n_state    : maximum order tried for the radiation state space
+        rad_tol    : radiation fit tolerance (NMSE): lowest stable order
+                     reaching it is kept
         """
+        self.name = name
         self.r = r
-        self.hyd_file = full_hyd_file_path
-
-        self.load_hydro_data()
-
-        self.rho = 1025
+        self.rho = rho
+        self.g = g
+        self.ulen = ulen
+        self.wamit_dir = Path(wamit_dir)
         self.panels = None  # populated by make_mesh()
 
+        self.load_wamit()
+        self.fit_radiation_ss(n_state, rad_tol)
+        self.compute_excitation_irf()
+
         self.mass = 0.5 * 4 / 3 * np.pi * self.r**3 * self.rho
-        self.stiffness = np.pi * self.r**2 * self.rho * 9.81
+        self.stiffness = np.pi * self.r**2 * self.rho * self.g
 
         self.wn = np.sqrt(self.stiffness / (self.mass + self.ma_inf))
         self.fn = self.wn / (2 * np.pi)
@@ -52,40 +108,239 @@ class HydroSphere:
             self.w, self.mass, self.ma, self.B, self.stiffness
         )
 
-    def load_hydro_data(self):
-        """
-        Load hydrodynamic data unsing function.
-        """
-        data = load_hydro_json(self.hyd_file)
+        self.print_checks()
 
-        self.w = data["w"]
-        self.B = data["B"]
-        self.Fe_mod = data["Fe_mod"]
-        self.Fe_ang = data["Fe_ang"]
-        self.ma = data["ma"]
-        self.ma_inf = data["ma_inf"]
-        self.fe_irf = data["fe_irf"]
-        self.t_irf = data["t_irf"]
-        self.rad_ss = data["rad_ss"]
+    # %% WAMIT
+
+    def _file(self, ext):
+        return self.wamit_dir / f"{self.name}{ext}"
+
+    def _read_excitation(self, ext):
+        """Heave excitation coefficient (complex, dimensional) from .3/.3fk/.3sc,
+        first wave heading only."""
+        rows = [r for r in _read_wamit(self._file(ext)) if int(r[2]) == 3]
+        if not rows:
+            raise ValueError(f"No heave (mode 3) rows in {self._file(ext)}")
+        beta0 = rows[0][1]
+        rows = sorted((r for r in rows if r[1] == beta0), key=lambda r: r[0])
+        w = np.array([r[0] for r in rows])
+        X = np.array([r[5] + 1j * r[6] for r in rows])
+        return w, X * self.rho * self.g * self.ulen**2
+
+    def _read_irf(self, ext, scale):
+        rows = np.array(_read_wamit(self._file(ext)))
+        return rows[:, 0], rows[:, 1] * scale
+
+    def load_wamit(self):
+        """Read the WAMIT frequency-domain coefficients and the F2T IRFs."""
+        L3 = self.ulen**3
+
+        # added mass, radiation damping (.1)
+        rows = [
+            r
+            for r in _read_wamit(self._file(".1"))
+            if int(r[1]) == 3 and int(r[2]) == 3
+        ]
+        inf_rows = [r for r in rows if r[0] == 0]  # zero period
+        zero_rows = [r for r in rows if r[0] == -1]  # infinite period
+        if not inf_rows:
+            raise ValueError(
+                f"No infinite-frequency row (first column 0) in "
+                f"{self._file('.1')}: A_inf is needed"
+            )
+        self.ma_inf = inf_rows[0][3] * self.rho * L3
+        self.ma_0 = zero_rows[0][3] * self.rho * L3 if zero_rows else np.nan
+        rows = sorted((r for r in rows if r[0] > 0), key=lambda r: r[0])
+        self.w = np.array([r[0] for r in rows])
+        self.ma = np.array([r[3] for r in rows]) * self.rho * L3
+        self.B = np.array([r[4] for r in rows]) * self.rho * self.w * L3
+
+        # excitation: total, Froude-Krylov, diffraction (scattering)
+        for ext, attr in ((".3", "Fe"), (".3fk", "Ffk"), (".3sc", "Fdiff")):
+            w, X = self._read_excitation(ext)
+            if len(w) != len(self.w) or not np.allclose(w, self.w):
+                raise ValueError(
+                    f"Frequencies of {self._file(ext)} differ from the .1 file"
+                )
+            setattr(self, attr, X)
+        self.Fe_mod = np.abs(self.Fe)
+        self.Fe_ang = np.angle(self.Fe)
+
+        # F2T IRFs: excitation total (_JR.3), radiation (_KR.1)
+        self.t_irf, self.fe_irf = self._read_irf(
+            "_JR.3", self.rho * self.g * self.ulen**2
+        )
+        self.t_rad_irf, self.rad_irf = self._read_irf("_KR.1", self.rho * L3)
+
+    # %% RADIATION STATE SPACE
+
+    @staticmethod
+    def _fit_rational(w, H, order, n_iter=30):
+        """Fit H(iw) ~ N(s)/D(s), deg N = order-1, D monic of degree order,
+        by Sanathanan-Koerner iterations (weighted linear least squares).
+        Frequency and magnitude are scaled for conditioning.
+        Returns (num, den) in descending powers of s (scipy convention)."""
+        ws = float(np.max(w))
+        hs = float(np.max(np.abs(H)))
+        s = 1j * w / ws
+        h = H / hs
+        n = order
+        weight = np.ones(len(w))
+        a = np.zeros(n)
+        for _ in range(n_iter):
+            # N(s) - h * sum_k a_k s^k = h * s^n   (weighted by 1/|D_prev|)
+            M = np.hstack(
+                [
+                    np.vander(s, n, increasing=True),
+                    -h[:, None] * np.vander(s, n, increasing=True),
+                ]
+            )
+            rhs = h * s**n
+            Mw = M * weight[:, None]
+            rw = rhs * weight
+            sol, *_ = np.linalg.lstsq(
+                np.vstack([Mw.real, Mw.imag]),
+                np.concatenate([rw.real, rw.imag]),
+                rcond=None,
+            )
+            b, a = sol[:n], sol[n:]
+            D = s**n + np.vander(s, n, increasing=True) @ a
+            weight = 1.0 / np.abs(D)
+        # back to physical s: coefficient of s^k divided by ws^k
+        k_num = np.arange(n)
+        k_den = np.arange(n + 1)
+        num = hs * b / ws**k_num
+        den = np.append(a, 1.0) / ws**k_den
+        num, den = num[::-1], den[::-1]
+        return num / den[0], den / den[0]
+
+    def fit_radiation_ss(self, n_state, rad_tol=1e-4):
+        """Radiation state space from the frequency-domain kernel
+            H(iw) = B(w) + i*w*(A(w) - A_inf)
+        Orders 1..n_state are fitted (error = normalised complex MSE). The
+        lowest stable order with error <= rad_tol is kept; if none reaches
+        rad_tol, the stable fit with the lowest error. (Taking the lowest
+        error regardless of order tends to add spurious, almost undamped
+        poles that only fit noise.) Stores self.rad_ss {Ar, Br, Cr, Dr} and
+        self.rad_fit (order, error, kernel and fit) for plots."""
+        H = self.B + 1j * self.w * (self.ma - self.ma_inf)
+        fits = []
+        for order in range(1, n_state + 1):
+            num, den = self._fit_rational(self.w, H, order)
+            if not np.all(np.real(np.roots(den)) < 0):
+                continue
+            _, H_fit = signal.freqs(num, den, worN=self.w)
+            err = float(np.mean(np.abs(H_fit - H) ** 2) / np.mean(np.abs(H) ** 2))
+            fits.append(
+                {"order": order, "nmse": err, "num": num, "den": den, "H_fit": H_fit}
+            )
+        if not fits:
+            raise RuntimeError("No stable radiation state space found")
+        ok = [f for f in fits if f["nmse"] <= rad_tol]
+        best = ok[0] if ok else min(fits, key=lambda f: f["nmse"])
+
+        Ar, Br, Cr, Dr = signal.tf2ss(best["num"], best["den"])
+        self.rad_ss = {
+            "Ar": Ar,
+            "Br": Br.ravel(),
+            "Cr": Cr.ravel(),
+            "Dr": float(Dr.ravel()[0]),
+        }
+        self.rad_fit = {
+            "order": best["order"],
+            "nmse": best["nmse"],
+            "H_ref": H,
+            "H_fit": best["H_fit"],
+        }
+
+    def rad_ss_irf(self, t):
+        """Impulse response C exp(A t) B of the fitted radiation state space."""
+        A, B, C = self.rad_ss["Ar"], self.rad_ss["Br"], self.rad_ss["Cr"]
+        return np.array([C @ expm(A * ti) @ B for ti in t])
+
+    # %% EXCITATION IRF
+
+    @staticmethod
+    def excitation_irf(w, X, t):
+        """IRF of an excitation coefficient (same definition as F2T):
+            K(t) = 1/pi * int_0^w_max Re[X(w) exp(i w t)] dw
+        X is extended to w = 0 with X(0) = Re X(w_min) (X(-w) = conj X(w), so
+        Im X(0) = 0) and interpolated linearly on a fine uniform grid."""
+        t = np.asarray(t)
+        dw = min(float(np.min(np.diff(w))) / 4, np.pi / (20 * float(np.max(np.abs(t)))))
+        w_f = np.arange(0.0, w[-1] + dw / 2, dw)
+        w_ext = np.concatenate([[0.0], w])
+        X_f = np.interp(
+            w_f, w_ext, np.concatenate([[X[0].real], X.real])
+        ) + 1j * np.interp(w_f, w_ext, np.concatenate([[0.0], X.imag]))
+        K = np.empty(len(t))
+        for i0 in range(0, len(t), 200):  # chunks: limit memory
+            tc = t[i0 : i0 + 200]
+            K[i0 : i0 + 200] = (
+                np.trapezoid(
+                    np.real(X_f[None, :] * np.exp(1j * w_f[None, :] * tc[:, None])),
+                    w_f,
+                    axis=1,
+                )
+                / np.pi
+            )
+        return K
+
+    def compute_excitation_irf(self):
+        """FK and diffraction IRFs on the F2T time grid t_irf."""
+        self.fk_irf = self.excitation_irf(self.w, self.Ffk, self.t_irf)
+        self.diff_irf = self.excitation_irf(self.w, self.Fdiff, self.t_irf)
 
     def resample_irf(self, dt_new):
+        """Resample the excitation IRFs (total, FK, diffraction) to dt_new."""
         t_old = self.t_irf
-        fe_old = self.fe_irf
-
-        # original time span
-        t0 = t_old[0]
-        tf = t_old[-1]
-
-        # build new time vector
-        n_new = int(np.floor((tf - t0) / dt_new)) + 1
-        t_new = t0 + dt_new * np.arange(n_new)
-
-        # interpolate IRF
-        fe_new = np.interp(t_new, t_old, fe_old)
-
-        # overwrite stored IRF
+        n_new = int(np.floor((t_old[-1] - t_old[0]) / dt_new)) + 1
+        t_new = t_old[0] + dt_new * np.arange(n_new)
+        self.fe_irf = np.interp(t_new, t_old, self.fe_irf)
+        self.fk_irf = np.interp(t_new, t_old, self.fk_irf)
+        self.diff_irf = np.interp(t_new, t_old, self.diff_irf)
         self.t_irf = t_new
-        self.fe_irf = fe_new
+
+    # %% CHECKS
+
+    @staticmethod
+    def _nrmse(pred, ref):
+        return float(np.sqrt(np.mean((pred - ref) ** 2)) / (np.max(ref) - np.min(ref)))
+
+    def checks(self):
+        """Verification numbers: FK + diffraction vs total (coefficients,
+        IRF vs F2T), radiation fit, A_inf vs hemisphere value 0.5*rho*V."""
+        Fsum = self.Ffk + self.Fdiff
+        return {
+            "coef_fk_diff_vs_total_max_rel": float(
+                np.max(np.abs(Fsum - self.Fe)) / np.max(np.abs(self.Fe))
+            ),
+            "irf_fk_diff_vs_f2t_nrmse": self._nrmse(
+                self.fk_irf + self.diff_irf, self.fe_irf
+            ),
+            "irf_python_total_vs_f2t_nrmse": self._nrmse(
+                self.excitation_irf(self.w, self.Fe, self.t_irf), self.fe_irf
+            ),
+            "rad_order": self.rad_fit["order"],
+            "rad_fit_nmse": self.rad_fit["nmse"],
+            "ma_inf_over_half_rhoV": float(
+                self.ma_inf / (0.5 * self.rho * 2 / 3 * np.pi * self.r**3)
+            ),
+        }
+
+    def print_checks(self):
+        c = checks = self.checks()
+        print(
+            f"HydroSphere '{self.name}': {len(self.w)} frequencies "
+            f"[{self.w[0]:.3f}, {self.w[-1]:.3f}] rad/s\n"
+            f"  FK + diff vs total coefficient : max rel. error {c['coef_fk_diff_vs_total_max_rel']:.2e}\n"
+            f"  FK + diff IRF vs F2T total IRF : NRMSE {c['irf_fk_diff_vs_f2t_nrmse']:.2e}\n"
+            f"  radiation state space          : order {c['rad_order']}, NMSE {c['rad_fit_nmse']:.2e}\n"
+            f"(floating hemisphere: 1.000)"
+        )
+        return checks
+
+    # %% PI GAINS
 
     def PI_map(self, T, H, save_path="PI_map"):
         # initialize
@@ -187,95 +442,126 @@ class HydroSphere:
 
         return Kp, Ki
 
-    def plot_irf(self):
-        """Plot impulse response function."""
-        plt.figure()
-        plt.plot(self.t_irf, self.fe_irf)
-        plt.xlabel("Time [s]")
-        plt.ylabel("IRF")
-        plt.title("Impulse Response Function")
-        plt.grid(True)
-        plt.show()
+    # %% PLOTS
+    # Each plot saves <save_dir>/<name>_<plot>.png when save_dir is given.
 
-    def plot_hydro(self, coef=None):
-        """
-        Plot hydrodynamic coefficients.
+    def _finish(self, fig, save_dir, plot, show):
+        fig.tight_layout()
+        if save_dir is not None:
+            save_dir = Path(save_dir)
+            save_dir.mkdir(parents=True, exist_ok=True)
+            fig.savefig(save_dir / f"{self.name}_{plot}.png", dpi=200)
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
 
-        Parameters
-        ----------
-        coef : str or list of str, optional
-            Options: 'B', 'ma', 'Fe_mod', 'Fe_ang'
-            If None, all coefficients are plotted.
-        """
+    def plot_hydro(self, save_dir=None, show=True):
+        """Added mass (with A_0, A_inf) and radiation damping."""
+        fig, axes = plt.subplots(2, 1, figsize=(8, 7), sharex=True)
+        axes[0].plot(self.w, self.ma, label="A(w)")
+        axes[0].axhline(self.ma_inf, ls="--", color="k", label="A_inf")
+        if np.isfinite(self.ma_0):
+            axes[0].axhline(self.ma_0, ls=":", color="k", label="A_0")
+        axes[0].set_ylabel("Added mass [kg]")
+        axes[0].set_title(f"Radiation coefficients  —  {self.name}")
+        axes[0].legend()
+        axes[1].plot(self.w, self.B)
+        axes[1].set_ylabel("Radiation damping [N.s/m]")
+        axes[1].set_xlabel("omega [rad/s]")
+        for ax in axes:
+            ax.grid(True)
+        self._finish(fig, save_dir, "hydro_coef", show)
 
-        coef_map = {
-            "B": self.B,
-            "ma": self.ma,
-            "Fe_mod": self.Fe_mod,
-            "Fe_ang": self.Fe_ang,
-        }
+    def plot_excitation(self, save_dir=None, show=True):
+        """Excitation coefficients: total, FK, diffraction and FK + diffraction
+        (verification: FK + diffraction must equal the total)."""
+        Fsum = self.Ffk + self.Fdiff
+        fig, axes = plt.subplots(2, 1, figsize=(8, 7), sharex=True)
+        for X, label, style in (
+            (self.Fe, "total (.3)", "-"),
+            (self.Ffk, "FK (.3fk)", "-"),
+            (self.Fdiff, "diffraction (.3sc)", "-"),
+            (Fsum, "FK + diffraction", "--"),
+        ):
+            axes[0].plot(self.w, np.abs(X), style, label=label)
+            axes[1].plot(self.w, np.angle(X), style, label=label)
+        axes[0].set_ylabel("|X| [N/m]")
+        axes[0].set_title(f"Excitation coefficients  —  {self.name}")
+        axes[0].legend()
+        axes[1].set_ylabel("phase [rad]")
+        axes[1].set_xlabel("omega [rad/s]")
+        for ax in axes:
+            ax.grid(True)
+        self._finish(fig, save_dir, "excitation_coef", show)
 
-        if coef is None:
-            coef = list(coef_map.keys())
-        elif isinstance(coef, str):
-            coef = [coef]
+    def plot_irf(self, save_dir=None, show=True):
+        """Excitation IRFs: F2T total vs FK + diffraction (verification), and
+        the FK and diffraction IRFs."""
+        nrmse = self._nrmse(self.fk_irf + self.diff_irf, self.fe_irf)
+        fig, ax = plt.subplots(figsize=(8, 4.5))
+        ax.plot(self.t_irf, self.fe_irf, label="total (F2T _JR.3)")
+        ax.plot(self.t_irf, self.fk_irf + self.diff_irf, "--", label="FK + diffraction")
+        ax.plot(self.t_irf, self.fk_irf, label="FK")
+        ax.plot(self.t_irf, self.diff_irf, label="diffraction")
+        ax.set_xlabel("t [s]")
+        ax.set_ylabel("K(t) [N/(m.s)]")
+        ax.set_title(
+            f"Excitation IRF  —  {self.name}  (FK + diff vs F2T: NRMSE = {nrmse:.2e})"
+        )
+        ax.legend()
+        ax.grid(True)
+        self._finish(fig, save_dir, "excitation_irf", show)
 
-        plt.figure()
-        for c in coef:
-            if c not in coef_map:
-                raise ValueError(f"Unknown coefficient '{c}'")
-            plt.plot(self.w, coef_map[c], label=c)
+    def plot_radiation(self, save_dir=None, show=True):
+        """Radiation kernel vs state-space fit, and radiation IRF (F2T _KR.1)
+        vs the state-space impulse response."""
+        H, H_fit = self.rad_fit["H_ref"], self.rad_fit["H_fit"]
+        fig, axes = plt.subplots(3, 1, figsize=(8, 9))
+        axes[0].plot(self.w, np.abs(H), label="WAMIT")
+        axes[0].plot(self.w, np.abs(H_fit), "--", label="state space")
+        axes[0].set_ylabel("|H(iw)| [N.s/m]")
+        axes[0].set_title(
+            f"Radiation state space  —  {self.name}  (order {self.rad_fit['order']}, "
+            f"NMSE = {self.rad_fit['nmse']:.2e})"
+        )
+        axes[0].legend()
+        axes[1].plot(self.w, np.angle(H), label="WAMIT")
+        axes[1].plot(self.w, np.angle(H_fit), "--", label="state space")
+        axes[1].set_ylabel("phase [rad]")
+        axes[1].set_xlabel("omega [rad/s]")
+        axes[2].plot(self.t_rad_irf, self.rad_irf, label="F2T _KR.1")
+        axes[2].plot(
+            self.t_rad_irf, self.rad_ss_irf(self.t_rad_irf), "--", label="state space"
+        )
+        axes[2].set_ylabel("K_rad(t) [N/m]")
+        axes[2].set_xlabel("t [s]")
+        axes[2].legend()
+        for ax in axes:
+            ax.grid(True)
+        self._finish(fig, save_dir, "radiation", show)
 
-        plt.xlabel("Frequency [rad/s]")
-        plt.ylabel("Value")
-        plt.title("Hydrodynamic Coefficients")
-        plt.legend()
-        plt.grid(True)
-        plt.show()
-
-    def plot_all(self):
-        """Plot IRF and all hydrodynamic coefficients."""
-
-        fig, axes = plt.subplots(2, 1, figsize=(8, 8))
-
-        # IRF
-        axes[0].plot(self.t_irf, self.fe_irf)
-        axes[0].set_xlabel("Time [s]")
-        axes[0].set_ylabel("IRF")
-        axes[0].set_title("Impulse Response Function")
-        axes[0].grid(True)
-
-        # Hydro coefficients
-        axes[1].plot(self.w, self.B, label="B")
-        axes[1].plot(self.w, self.ma, label="ma")
-        axes[1].plot(self.w, self.Fe_mod, label="Fe_mod")
-        axes[1].plot(self.w, self.Fe_ang, label="Fe_ang")
-
-        axes[1].set_xlabel("Frequency [rad/s]")
-        axes[1].set_ylabel("Value")
-        axes[1].set_title("Hydrodynamic Coefficients")
-        axes[1].legend()
-        axes[1].grid(True)
-
-        plt.tight_layout()
-        plt.show()
-
-    def plot_pi_gains(self):
+    def plot_pi_gains(self, save_dir=None, show=True):
         """Plot PI controller gains."""
-
         fig, ax = plt.subplots(figsize=(7, 4))
-
         ax.plot(self.w, self.Kp, label="Kp")
         ax.plot(self.w, self.Ki, label="Ki")
-
         ax.set_xlabel("Frequency [rad/s]")
         ax.set_ylabel("Gain value")
         ax.set_title("PI Controller Gains")
         ax.legend()
         ax.grid(True)
+        self._finish(fig, save_dir, "pi_gains", show)
 
-        plt.tight_layout()
-        plt.show()
+    def plot_all(self, save_dir=None, show=True):
+        """All hydro plots (and the mesh if generated)."""
+        self.plot_hydro(save_dir, show)
+        self.plot_excitation(save_dir, show)
+        self.plot_irf(save_dir, show)
+        self.plot_radiation(save_dir, show)
+        self.plot_pi_gains(save_dir, show)
+        if self.panels is not None:
+            self.plot_mesh(save_dir, show)
 
     # %% MESH
 
@@ -315,16 +601,61 @@ class HydroSphere:
             "n_panels": mesh.nb_faces,
             "_mesh": mesh,  # kept for plot and export
         }
+        self.panels["equilibrium_offset"] = self.equilibrium_offset(self.panels)
         print(
-            f"Mesh generated: {mesh.nb_faces} panels (n_theta={n_theta}, n_phi={n_phi})"
+            f"Mesh generated: {mesh.nb_faces} panels (n_theta={n_theta}, n_phi={n_phi}), "
+            f"equilibrium offset {self.panels['equilibrium_offset'] * 1e3:.2f} mm"
         )
         return self.panels
 
-    def plot_mesh(self):
-        """Visualise the mesh in 3D using VTK (or Matplotlib as fallback)."""
+    def equilibrium_offset(self, panels):
+        """
+        Mesh quality of the panel hydrostatics: heave offset [m] of the body
+        equilibrium predicted by the panel method, in still water.
+        Panel static force at rest (x = 0, eta = 0, wetted panels z_c < 0):
+            F0 = -sum(-rho*g*z_c * n_z * dS) - m*g   (exact: 0)
+        offset = F0 / K, K = rho*g*pi*r^2. Positive: the panel model floats
+        higher than the exact sphere. Stored in panels["equilibrium_offset"].
+        """
+        z = panels["centroids"][:, 2]
+        nzA = panels["normals"][:, 2] * panels["areas"]
+        wet = z < 0
+        F0 = -np.sum(-self.rho * self.g * z[wet] * nzA[wet]) - self.mass * self.g
+        return float(F0 / self.stiffness)
+
+    def plot_mesh(self, save_dir=None, show=True):
+        """3D view of the panel mesh (matplotlib, so it can be saved)."""
         if self.panels is None:
             raise RuntimeError("No mesh -- call make_mesh() first.")
-        self.panels["_mesh"].show()
+        from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+        mesh = self.panels["_mesh"]
+        polys = [mesh.vertices[face] for face in mesh.faces]
+        wet = self.panels["centroids"][:, 2] < 0
+        fig = plt.figure(figsize=(7, 7))
+        ax = fig.add_subplot(projection="3d")
+        ax.add_collection3d(
+            Poly3DCollection(
+                polys,
+                facecolors=np.where(wet, "tab:blue", "lightgrey"),
+                edgecolors="k",
+                linewidths=0.2,
+                alpha=0.8,
+            )
+        )
+        lim = 1.1 * self.r
+        ax.set_xlim(-lim, lim)
+        ax.set_ylim(-lim, lim)
+        ax.set_zlim(-lim, lim)
+        ax.set_box_aspect((1, 1, 1))
+        ax.set_xlabel("x [m]")
+        ax.set_ylabel("y [m]")
+        ax.set_zlabel("z [m]")
+        ax.set_title(
+            f"Mesh  —  {self.name}  ({self.panels['n_panels']} panels, "
+            f"equilibrium offset {self.panels['equilibrium_offset'] * 1e3:.2f} mm)"
+        )
+        self._finish(fig, save_dir, "mesh", show)
 
     def export_mesh(self, path, fmt="gdf"):
         """
@@ -354,21 +685,15 @@ class HydroSphere:
         else:
             raise ValueError(f"Unknown format '{fmt}'. Use 'gdf' or 'stl'.")
 
-    def save(self, path, suffix=None):
-        path = Path(path)
-        path.mkdir(parents=True, exist_ok=True)  # make sure directory exists
+    # %% SAVE
 
-        # build filename
-        name_parts = [
-            f"r{self.r}",
-        ]
-
-        if suffix:
-            name_parts.append(str(suffix).replace(" ", "_"))
-
-        filename = "_".join(name_parts) + ".pkl"
-
-        # save in the correct directory
-        file_path = path / filename
+    def save(self, out_dir):
+        """Save <out_dir>/<name>/<name>.pkl and return that folder (the plots
+        go in the same folder)."""
+        folder = Path(out_dir) / self.name
+        folder.mkdir(parents=True, exist_ok=True)
+        file_path = folder / f"{self.name}.pkl"
         with open(file_path, "wb") as f:
             pickle.dump(self, f)
+        print(f"HydroSphere saved: {file_path}")
+        return folder

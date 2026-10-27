@@ -4,6 +4,8 @@
   "duration": null,
   "hydro_sphere_pkl": "r5",
   "dt": 0.05,
+  "wave_energy_fraction": 0.999,
+  "n_wave_components": 100,
   "cases": [
   {
     "T": 6.5,

@@ -1,0 +1,41 @@
+{
+  "models": [
+    {
+      "name": "linear_sphere_r5"
+    },
+    {
+      "name": "test_nlr"
+    },
+    {
+      "name": "test_nlr_x"
+    },
+    {
+      "name": "test_nlfk_split"
+    },
+    {
+      "name": "test_nlfk_x_split"
+    },
+    {
+      "name": "test_nlfk"
+    },
+    {
+      "name": "test_nlfk_x"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "cfd_case",
+      "case_name": "example_single_cases"
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "fk": true,
+        "eta_hs": true
+      }
+    }
+  ]
+}

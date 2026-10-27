@@ -23,7 +23,7 @@ clc
 
 %% INPUT
 
-filePath = pwd + "\data\bem\wamit\sphere\";
+filePath = pwd + "\data\bem\sphere\";
 fileName = "xModel";
 
 rho = 1025;

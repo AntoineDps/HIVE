@@ -8,7 +8,7 @@ from scipy.interpolate import interp1d
 def eta2all(t, eta, freq="f", wave_type="irr", S_type="JONSWAP", gamma=3.3):
     x, S_fft, S_fft_filt, S_welch = eta2S(t, eta, freq=freq)
     Te, Hs = S2param(x, S_fft_filt, freq=freq)
-    J = Eflux(Te, Hs, wave_type)
+    J = waveJ(Te, Hs, wave_type)
     eps = steepness(Te, Hs)
     S_th = param2S(Te, Hs, x, freq=freq, gamma=gamma, type=S_type)
 
@@ -201,20 +201,6 @@ def steepness(T, H):
     eps = H / (g * T**2)
 
     return eps
-
-
-def Eflux(T, H, type, rho=1025):
-    rho = rho
-    g = 9.81
-
-    if type == "reg":
-        # Energy density [J/m²]
-        J = rho * g**2 * H**2 * T / (32 * np.pi)
-    elif type == "irr":
-        # Energy density [J/m²]
-        J = rho * g**2 * H**2 * T / (64 * np.pi)
-
-    return J
 
 
 def CWR(P, J, r):

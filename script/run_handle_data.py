@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Plotter import Plotter
+from source.classes.Wave import Wave
 
 """
 # -------------------------------------------------------------------------
@@ -28,8 +29,12 @@ from source.classes.Plotter import Plotter
 # Outputs:
 # - [<config_name>.json]: copy of the config used, for traceability.
 # - [run.log]: this run's log.
-# - [data.csv]: case timeseries.
+# - [data.csv]: case timeseries (incl. eta_rec, the recomposed wave, and the
+#   forces from the CFD motion and reconstructed wave: fhs_nl_eta_x,
+#   fhs_nl_eta_z0_x, f_fk_nl_x; ftot = fluid force + weight).
 # - [wave.csv]: case wave parameters.
+# - [wave_recon.csv]: wave components A, w, k, phi (eta = sum A cos(w t + phi)),
+#   same w rows as the spectrum in wave.csv (energy band).
 # - [plot.png or plot.pkl]: plot image and pickle for active reload.
 #
 # Dependencies:
@@ -67,6 +72,8 @@ class CaseConfig:
     duration: Optional[float]
     hydro_sphere_pkl: str
     dt: Optional[float]
+    wave_energy_fraction: Optional[float]  # energy band kept by the decomposition
+    n_wave_components: Optional[int]  # components of the CFD-side FK force
     cases: list
     plot_options: dict
 
@@ -82,6 +89,10 @@ def load_config(config_path: Path) -> CaseConfig:
         duration=raw.get("duration"),
         hydro_sphere_pkl=raw.get("hydro_sphere_pkl", raw.get("hyd_json")),
         dt=raw.get("dt"),
+        wave_energy_fraction=raw.get(
+            "wave_energy_fraction", Wave.DEFAULT_ENERGY_FRACTION
+        ),
+        n_wave_components=raw.get("n_wave_components"),
         cases=raw["cases"],
         plot_options=raw.get("plot_options", {}),
     )
@@ -131,6 +142,22 @@ def process_case(
 
     if config.dt is not None:
         data.resample(new_dt=config.dt)
+
+    # wave decomposition on the final time grid (components + eta_rec)
+    err = data.decompose_wave(energy_fraction=config.wave_energy_fraction)
+    log.info(
+        "    wave decomposition: %d components in [%.2f, %.2f] rad/s, "
+        "eta_rec NRMSE (true) %.2e",
+        len(data.wave_comp),
+        data.wave_comp["w"].min(),
+        data.wave_comp["w"].max(),
+        err,
+    )
+
+    # nonlinear FK / hydrostatic forces from the CFD motion (same names as models)
+    data.compute_nonlinear_forces(
+        hydro_sphere, n_wave_components=config.n_wave_components
+    )
 
     data.save(out_path)
     return data
@@ -272,7 +299,8 @@ def main():
             return
         import pickle
 
-        pkl_path = MODEL_DIR / "bem" / f"{config.hydro_sphere_pkl}.pkl"
+        pkl_name = config.hydro_sphere_pkl
+        pkl_path = MODEL_DIR / "bem" / pkl_name / f"{pkl_name}.pkl"
         if not pkl_path.exists():
             log.error("HydroSphere pkl not found: %s", pkl_path)
             return
@@ -346,18 +374,18 @@ def main():
         fn = PLOT_DISPATCH[plot_name]
 
         if plot_name == "variable":
-            # one plot per case, named {label}_{variable}
-            variables = active if isinstance(active, list) else [active]
+            # one plot per case and entry, named {label}_{tag}
+            # a sub-list overlays its columns on one figure
             for obj in data_to_plot:
-                for var in variables:
+                for cols, tag in DataHandle.variable_entries(active):
                     DataHandle.plot_line(
                         [obj],
-                        y=var,
-                        ylabel=var,
-                        title=f"{obj.label} — {var}",
+                        y=cols[0] if len(cols) == 1 else cols,
+                        ylabel=cols[0] if len(cols) == 1 else "Value",
+                        title=f"{obj.label} — {' vs '.join(cols)}",
                         save_path=plots_dir,
                         name=obj.label,
-                        suffix=var,
+                        suffix=tag,
                     )
         elif isinstance(active, bool):
             fn(data_to_plot, save_path=plots_dir, name=None)

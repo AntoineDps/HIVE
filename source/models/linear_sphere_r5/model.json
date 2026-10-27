@@ -4,6 +4,7 @@
   "force_terms": {
     "restoring": "linear",
     "radiation": "state_space",
-    "excitation": "linear_conv"
+    "excitation": "linear_conv",
+    "pto": {"stiffness": "cfd", "damping": "cfd"}
   }
 }

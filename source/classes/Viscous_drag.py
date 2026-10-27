@@ -13,7 +13,6 @@ from tqdm import tqdm
 from source.config import MODEL_DIR
 from source.classes.Objective import Objective
 from source.classes.DataHandle import DataHandle
-from source.classes.Model import decompose_wave
 from source.classes.Plotter import Plotter
 from source.classes.Objective import Objective
 

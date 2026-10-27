@@ -43,4 +43,9 @@ nav:
       - Solver: manual/solver.md
       - Metric: manual/metric.md
       - Documentation: manual/documentation.md
+  - Test run: 
+    - handle data: test/test_handle_data.md
+    - identify: test/test_identify.md
+    - validate: test/test_validate.md
+    - metric: test/test_metric.md
   - Roadmap: roadmap.md

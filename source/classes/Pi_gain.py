@@ -13,7 +13,7 @@ from tqdm import tqdm
 
 from source.config import DATA_DIR, MODEL_DIR
 from source.classes.DataHandle import DataHandle
-from source.classes.Model import Model, decompose_wave
+from source.classes.Model import Model
 from source.classes.Objective import Objective, OBJECTIVES
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun, get_solver
@@ -110,12 +110,7 @@ def _eval_grid_point(
     md = copy.deepcopy(model_def)
     eta_t = case["eta_t"]
     eta_values = case["eta_values"]
-    ft = md.get("force_terms", {})
-    wc = (
-        decompose_wave(eta_values, eta_t, n_max=50)
-        if ft.get("excitation") == "fk_nonlinear"
-        else None
-    )
+    wc = case["wave_components"] if Model.needs_wave_components(md) else None
 
     model = Model.from_config(
         md,
@@ -125,6 +120,7 @@ def _eval_grid_point(
         wave_components=wc,
         pto={"damping": B, "stiffness": K},
         interpolation=interp_cfg,
+        reference=case.get("ref_obj"),
     )
     sr = SimRun.simulate(
         model,
@@ -185,6 +181,8 @@ def _load_cfd_case(case_name: str) -> list:
                 "Hs": float(wp.Hs.iloc[0]) if wp is not None else None,
                 "J": float(wp.J.iloc[0]) if wp is not None else None,
                 "ref_obj": obj,  # DataHandle — provides CFD x for timeseries
+                "wave_components": obj.wave_components(),  # saved with the case
+                "wave": None,
             }
         )
     return cases
@@ -200,15 +198,20 @@ def _load_synthetic(ws: dict, solver_cfg: dict) -> list:
         t_end=ws.get("duration", 120.0),
         dt=solver_cfg.get("dt", 0.05),
         gamma=ws.get("gamma", 3.3),
+        dw=ws.get("dw", Wave.DEFAULT_DW),
+        w_end=ws.get("w_end", Wave.DEFAULT_W_END),
+        energy_fraction=ws.get("wave_energy_fraction", Wave.DEFAULT_ENERGY_FRACTION),
     )
     return [
         {
             "label": f"synthetic T={ws.get('T')} H={ws.get('H')}",
             "eta_t": wave.t,
-            "eta_values": wave.eta,
+            "eta_values": np.asarray(wave.eta, dtype=float),
             "Te": ws.get("T"),
             "Hs": ws.get("H"),
             "J": None,
+            "wave_components": wave.component_tuples(),
+            "wave": wave,  # saved by save_data
         }
     ]
 
@@ -238,12 +241,7 @@ def _run_sim_pto(
     md = copy.deepcopy(opt.model_def)
     eta_t = case["eta_t"]
     eta_values = case["eta_values"]
-    ft = md.get("force_terms", {})
-    wc = (
-        decompose_wave(eta_values, eta_t, n_max=opt.n_wave_components)
-        if ft.get("excitation") == "fk_nonlinear"
-        else None
-    )
+    wc = case["wave_components"] if Model.needs_wave_components(md) else None
 
     model = Model.from_config(
         md,
@@ -253,6 +251,7 @@ def _run_sim_pto(
         wave_components=wc,
         pto={"damping": B, "stiffness": K},
         interpolation=interp_cfg,
+        reference=case.get("ref_obj"),
     )
     sr = SimRun.simulate(
         model,
@@ -495,8 +494,15 @@ def log_result(result):
 def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
     """
     Per case: one CSV with all methods in columns.
-    Also: B×K grid CSV per case (grid), sea state grid CSV per method.
+    Also: B×K grid CSV per case (grid), sea state grid CSV per method,
+    and the synthetic waves (Wave.save: timeseries, components, parameters).
     """
+    # ---- synthetic waves ----
+    for case in feed.cases:
+        if case.get("wave") is not None:
+            case["wave"].save(data_dir / "wave", name=_safe(case["label"])[:60])
+            log.info("Saved synthetic wave: %s", _safe(case["label"])[:60])
+
     # ---- per-case CSV (all methods together) ----
     for case in feed.cases:
         label = case["label"]

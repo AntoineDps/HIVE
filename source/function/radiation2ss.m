@@ -71,6 +71,7 @@ for i = 1:n
         if mse < fit
             H_rad = H_fit;
             h_rad = h_fit;
+            b_best = b; a_best = a; 
             fit = mse;
             n_states = nbr_state(i);
         end
@@ -78,7 +79,7 @@ for i = 1:n
 end
 
 % derive state-space from tf
-ss_rad = ss(H_fit);
+ss_rad = ss(H_rad);
 
 % verify that a solution was found: stop if not, store if yes
 if fit == fit_ini
@@ -92,7 +93,7 @@ end
 if strcmp(graph, 'plot')
     
     % show state space
-    [A, B, C, D] = tf2ss(b, a);
+    [A, B, C, D] = tf2ss(b_best, a_best);
 
     % plot h_rad against H_ref
     figure;

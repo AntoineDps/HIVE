@@ -15,7 +15,7 @@ from source.classes.Plotter import Plotter
 # Name:            Metric.py
 # Description:     Hardcoded metric set for WEC model validation.
 #
-# Scalar metrics (per case CSV, rows=models, cols=metrics):
+# Scalar metrics (per case: scalar_{group}.csv, rows=models, cols=metrics):
 #   nrmse_range / nrmse_true for x, xdot, f_pto, P_abs
 #   rel_error_mean_P_abs
 #   error_min / error_max for f_pto, P_abs
@@ -29,7 +29,7 @@ from source.classes.Plotter import Plotter
 #   cross_corr_{group}.csv  — lag_s, ref_x, ref_xdot + {model}_x + {model}_xdot cols
 #   inst_phase_{group}.csv  — t + {model}_x_deg + {model}_xdot_deg
 #
-# Summary CSV: rows=models, cols={metric}_{mean|std|min|max}
+# Summary CSV (model_stats.csv): rows=models, cols={metric}_{mean|std|min|max}
 #
 # Plot options:
 #   "metrics": true   →  all metric plots with default metric set
@@ -79,20 +79,21 @@ def _to_ref(arr_sim: np.ndarray, t_sim: np.ndarray, t_ref: np.ndarray) -> np.nda
     return np.interp(t_ref, t_sim, arr_sim)
 
 
-def _get_f_pto(dataset: pd.DataFrame, damping: float, stiffness: float) -> np.ndarray:
-    """f_pto from SimRun (f_pto column) or DataHandle (derived)."""
-    if "f_pto" in dataset.columns:
-        return dataset["f_pto"].to_numpy()
-    return -(damping * dataset["xdot"].to_numpy() + stiffness * dataset["x"].to_numpy())
+def _column(dataset: pd.DataFrame, col: str) -> np.ndarray:
+    """A required column of a run (reference or model): error if missing."""
+    if col not in dataset.columns:
+        raise KeyError(f"required column '{col}' not found")
+    return dataset[col].to_numpy()
 
 
-def _get_P_abs(dataset: pd.DataFrame, damping: float) -> np.ndarray:
-    """Pabs from SimRun or DataHandle (both use 'Pabs'), or derived fallback."""
-    if "Pabs" in dataset.columns:
-        return dataset["Pabs"].to_numpy()
-    if "P_abs" in dataset.columns:  # old SimRun CSVs saved before rename
-        return dataset["P_abs"].to_numpy()
-    return damping * dataset["xdot"].to_numpy() ** 2
+def _get_f_pto(dataset: pd.DataFrame) -> np.ndarray:
+    """PTO force: the fpto column of the run (each run's own PTO)."""
+    return _column(dataset, "fpto")
+
+
+def _get_P_abs(dataset: pd.DataFrame) -> np.ndarray:
+    """Absorbed power: the Pabs column of the run (Pd + Ps = -fpto * xdot)."""
+    return _column(dataset, "Pabs")
 
 
 def _peak_error(y_sim: np.ndarray, y_ref: np.ndarray) -> float:
@@ -117,21 +118,20 @@ def _inst_phase_array(y_sim: np.ndarray, y_ref: np.ndarray) -> np.ndarray:
 
 def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     t_full = ref.dataset["t"].to_numpy()
-    B, K = ref.damping, ref.stiffness
 
     def _r(arr):
         return _trim(arr, t_full, t_s, t_e)
 
     x_ref, t_ref = _r(ref.dataset["x"].to_numpy())
     xdot_ref, _ = _r(ref.dataset["xdot"].to_numpy())
-    F_ref, _ = _r(_get_f_pto(ref.dataset, B, K))
-    P_ref, _ = _r(_get_P_abs(ref.dataset, B))
+    F_ref, _ = _r(_get_f_pto(ref.dataset))
+    P_ref, _ = _r(_get_P_abs(ref.dataset))
 
     t_sim = simrun.dataset["t"].to_numpy()
     x_sim = _to_ref(simrun.dataset["x"].to_numpy(), t_sim, t_ref)
     xdot_sim = _to_ref(simrun.dataset["xdot"].to_numpy(), t_sim, t_ref)
-    F_sim = _to_ref(_get_f_pto(simrun.dataset, B, K), t_sim, t_ref)
-    P_sim = _to_ref(_get_P_abs(simrun.dataset, B), t_sim, t_ref)
+    F_sim = _to_ref(_get_f_pto(simrun.dataset), t_sim, t_ref)
+    P_sim = _to_ref(_get_P_abs(simrun.dataset), t_sim, t_ref)
 
     m = {}
 
@@ -145,11 +145,12 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
         m[f"nrmse_range_{tag}"] = metricError(ys, yr, "nrmse_range")
         m[f"nrmse_true_{tag}"] = metricError(ys, yr, "nrmse_true")
 
-    # relative error on mean power
-    mean_P_ref = float(np.mean(np.abs(P_ref)))
+    # relative error on mean absorbed power (signed mean: Pabs = Pd + Ps can be
+    # negative, its mean is the absorbed power)
+    mean_P_ref = float(np.mean(P_ref))
     m["rel_error_mean_P_abs"] = (
-        (float(np.mean(np.abs(P_sim))) - mean_P_ref) / mean_P_ref
-        if mean_P_ref > 0
+        (float(np.mean(P_sim)) - mean_P_ref) / abs(mean_P_ref)
+        if mean_P_ref != 0
         else np.nan
     )
 
@@ -169,9 +170,12 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
 
     # time ratio
     # computational time ratio: physical_time / wall_clock_time
-    # use the full reference duration (not clipped) for the physical time
+    # computed by run_validate and stored in the simrun CSV ("time_ratio" column);
+    # fallback: full reference duration (not clipped) / sim_time
     phys_s = float(t_full[-1] - t_full[0])
-    if simrun.sim_time and simrun.sim_time > 0:
+    if "time_ratio" in simrun.dataset.columns:
+        m["time_ratio"] = float(simrun.dataset["time_ratio"].iloc[0])
+    elif simrun.sim_time and simrun.sim_time > 0:
         m["time_ratio"] = phys_s / simrun.sim_time
     else:
         # sim_time unavailable (e.g. loaded from CSV) — mark as NaN
@@ -243,17 +247,22 @@ class Metric:
                         pass
             return wp or None
 
-        # find all per-case scalar CSVs (exclude cross_corr, inst_phase, model_stats)
-        scalar_files = [
-            f
-            for f in sorted(metric_dir.glob("scalar_*.csv"))
-            if not f.stem.startswith(
-                ("cross_corr_", "inst_phase_", "model_stats", "model_summary")
-            )
-        ]
+        # per-case scalar CSVs: scalar_{group}.csv
+        scalar_files = sorted(metric_dir.glob("scalar_*.csv"))
+        prefix_len = len("scalar_")
+        if not scalar_files:
+            # legacy folders (before the scalar_ prefix): unprefixed {group}.csv
+            scalar_files = [
+                f
+                for f in sorted(metric_dir.glob("*.csv"))
+                if not f.stem.startswith(
+                    ("cross_corr_", "inst_phase_", "model_stats", "model_summary")
+                )
+            ]
+            prefix_len = 0
 
         for scalar_path in scalar_files:
-            group = scalar_path.stem  # e.g. Hs2p0_Te5p0_d120000_k-280000
+            group = scalar_path.stem[prefix_len:]  # e.g. Hs2p0_Te5p0_d120000_k-280000
 
             try:
                 df_s = pd.read_csv(scalar_path, index_col="model")
@@ -342,7 +351,6 @@ class Metric:
             t_full = ref.dataset["t"].to_numpy()
             t_s = t_full[0] + t_warmup
             t_e = t_full[-1] - t_causal
-            B = ref.damping
 
             x_ref, t_ref = _trim(ref.dataset["x"].to_numpy(), t_full, t_s, t_e)
             xdot_ref, _ = _trim(ref.dataset["xdot"].to_numpy(), t_full, t_s, t_e)

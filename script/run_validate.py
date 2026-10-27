@@ -6,23 +6,22 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 from tqdm import tqdm
 
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR, OUT_DIR
 from source.classes.DataHandle import DataHandle
-from source.classes.Metric import Metric
-from source.classes.Model import Model, decompose_wave
-from source.classes.Plotter import Plotter
+from source.classes.Model import Model
 from source.classes.SimRun import SimRun, get_solver
 from source.classes.Wave import Wave
 
 """
 # -------------------------------------------------------------------------
 # Name:            run_validate.py
-# Description:     Run models and validate against CFD reference data 
-#                  or compare models under a synthetic wave.
+# Description:     Run models against CFD reference data or a synthetic
+#                  wave and save the simulated timeseries.
+#                  No metrics and no plots here -- both are done by
+#                  run_metric.py on this script's output folder.
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -30,13 +29,20 @@ from source.classes.Wave import Wave
 # Project:         wec_modeling_benchmark
 #
 # Inputs:
-# - [run.json]: runs config solver, model, cases and plotting parameters
+# - [run.json]: runs config solver, model and cases
+#               (plot_options, if present, is ignored -- see run_metric.py)
 #
-# Outputs:
-# - [<config_name>.json]: copy of the config used, for traceability.
+# Outputs (in out/validated_case/<config_name>/):
+# - [<config_name>.json]: copy of the config used, for traceability
+#                         and read back by run_metric.py.
 # - [run.log]: this run's log.
-# - [data.csv]: simulation timeseries.
-# - [plot.png or plot.pkl]: plot image and pickle for active reload.
+# - [models/<model_name>/model.json]: copy of each model definition used.
+# - [data/<group>_<model>.csv]: simulation timeseries, incl. timing columns
+#       sim_time   : wall-clock integration time [s] (constant column)
+#       time_ratio : simulated physical time / sim_time (constant column)
+# - [wave/<group>_wave_ts.csv, _wave_recon.csv, _wave_param.json]:
+#       synthetic waves only -- t/eta/eta_rec, components A/w/k/phi and
+#       generation parameters (CFD wave components live with the handled case)
 #
 # Dependencies:
 # - [HydroSphere.pkl]: object mentionned in the config file
@@ -44,7 +50,6 @@ from source.classes.Wave import Wave
 # - [DataHandle.py]: Class
 # - [SimRun.py]: Class
 # - [Wave.py]: Class
-# - [Plotter.py]: Class
 # -------------------------------------------------------------------------
 """
 
@@ -53,14 +58,9 @@ from source.classes.Wave import Wave
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
 
-PLOT_DISPATCH = {
-    "states": SimRun.plot_states,
-    "forces": SimRun.plot_forces,
-    "variable": DataHandle.plot_variable,
-}
-METRIC_PLOT_DISPATCH = Metric.PLOT_DISPATCH
-
 # %% FUNCTION AND CLASSES
+# NOTE: run_metric.py rebuilds the CSV names with its own copy of safe_name /
+# run_label and the group naming of resolve_wave_sources -- keep them in sync.
 
 
 def safe_name(text: str) -> str:
@@ -68,7 +68,14 @@ def safe_name(text: str) -> str:
 
 
 def run_label(model_entry: dict, solver_entry: dict) -> str:
-    return f"{model_entry['name']} | {solver_entry['method']} dt={solver_entry['dt']}"
+    """'<model> | <method> dt=<dt>' + any interpolation flag set to false
+    (e.g. ' fk=off'), so solvers differing only by interpolation get distinct
+    labels and CSV names."""
+    label = f"{model_entry['name']} | {solver_entry['method']} dt={solver_entry['dt']}"
+    off = sorted(k for k, v in solver_entry.get("interpolation", {}).items() if v is False)
+    if off:
+        label += " " + " ".join(f"{k}=off" for k in off)
+    return label
 
 
 @dataclass
@@ -95,7 +102,7 @@ def load_config(config_path: Path) -> ValidateConfig:
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description="Validate physics models against CFD data.")
+    p = argparse.ArgumentParser(description="Simulate models on validation cases.")
     p.add_argument(
         "--case",
         type=Path,
@@ -139,7 +146,7 @@ def load_model_entry(name: str):
     if pkl_name:
         import pickle
 
-        pkl_path = MODEL_DIR / "bem" / f"{pkl_name}.pkl"
+        pkl_path = MODEL_DIR / "bem" / pkl_name / f"{pkl_name}.pkl"
         if not pkl_path.exists():
             raise FileNotFoundError(f"HydroSphere pkl not found: {pkl_path}")
         with open(pkl_path, "rb") as f:
@@ -157,6 +164,15 @@ def resolve_wave_sources(wave_sources: list) -> list:
 
         if kind == "cfd_case":
             case_name = ws["case_name"]
+            for key in ("n_wave_components", "wave_energy_fraction"):
+                if key in ws:
+                    log.warning(
+                        "cfd_case '%s': '%s' is ignored here -- the wave decomposition "
+                        "is fixed when the case is handled, and the number of FK "
+                        "components is force_terms.n_wave_components in model.json.",
+                        case_name,
+                        key,
+                    )
             case_root = DATA_DIR / "handled" / case_name
             try:
                 refs = DataHandle.load_case_in(
@@ -174,19 +190,19 @@ def resolve_wave_sources(wave_sources: list) -> list:
                         "group": ref.label,  # Hs2p0_Te5p0_d... — no case_name prefix
                         "eta_t": eta_t,
                         "eta_values": eta_values,
-                        "wave_components": decompose_wave(
-                            eta_values, eta_t, n_max=ws.get("n_wave_components", 50)
-                        ),
-                        "pto": {"damping": ref.damping, "stiffness": ref.stiffness},
+                        "wave_components": ref.wave_components(),
+                        "pto": None,  # PTO is a model term ("pto")
                         "reference": ref,
+                        "wave": None,
                     }
                 )
 
         elif kind == "synthetic":
-            pto = ws.get("pto")
-            if pto is None:
-                log.error("Synthetic wave source missing 'pto', skipping")
-                continue
+            if "pto" in ws:
+                log.warning(
+                    "Synthetic wave source 'pto' is ignored -- the PTO is now a model "
+                    'term: "pto": {"stiffness": ..., "damping": ...} in model.json'
+                )
             wave = Wave(
                 type=ws["wave_type"],
                 T=ws.get("T"),
@@ -194,19 +210,21 @@ def resolve_wave_sources(wave_sources: list) -> list:
                 gamma=ws.get("gamma"),
                 t_end=ws["duration"],
                 dt=ws["dt"],
+                dw=ws.get("dw", Wave.DEFAULT_DW),
+                w_end=ws.get("w_end", Wave.DEFAULT_W_END),
+                energy_fraction=ws.get(
+                    "wave_energy_fraction", Wave.DEFAULT_ENERGY_FRACTION
+                ),
             )
             runs.append(
                 {
                     "group": f"synthetic {ws['wave_type']} T={ws.get('T')} H={ws.get('H')}",
                     "eta_t": wave.t,
-                    "eta_values": wave.eta,
-                    "wave_components": [
-                        (float(A), float(w), float(w**2 / 9.81), float(phi))
-                        for A, w, phi in zip(wave.A, wave.w, wave.phi)
-                        if A > 1e-6
-                    ],
-                    "pto": pto,
+                    "eta_values": np.asarray(wave.eta, dtype=float),
+                    "wave_components": wave.component_tuples(),
+                    "pto": None,
                     "reference": None,
+                    "wave": wave,
                 }
             )
 
@@ -243,97 +261,6 @@ def check_dt_mismatch(runs: list, solvers: list) -> bool:
     return True
 
 
-def reopen_saved_figures(plots_dir: Path) -> list:
-    """Reload all saved figure PKLs. Caller is responsible for plt.show()."""
-    pkls = sorted(plots_dir.glob("*.pkl")) if plots_dir.is_dir() else []
-    if not pkls:
-        log.warning("No saved figures found in %s", plots_dir)
-        return []
-    figs = []
-    for p in pkls:
-        log.info("Reopening %s", p.name)
-        figs.append(Plotter.load_figure(p))
-    return figs
-
-
-def load_existing_simruns(data_dir: Path, config: ValidateConfig, runs: list) -> dict:
-    """Reload saved SimRun CSVs from a previous run (remake-plots mode)."""
-    groups = {}
-    for m in config.models:
-        for run in runs:
-            for s in config.solvers:
-                label = run_label(m, s)
-                csv = data_dir / f"{safe_name(run['group'])}_{safe_name(label)}.csv"
-                if csv.exists():
-                    result = SimRun.load(csv, label=label)
-                    g = groups.setdefault(
-                        run["group"], {"reference": run["reference"], "models": []}
-                    )
-                    g["models"].append(result)
-                else:
-                    log.warning("CSV not found, skipping: %s", csv.name)
-    return groups
-
-
-# %% PLOTTING
-
-
-def run_plots(
-    groups: dict, plots_dir: Path, plot_options: dict, metric_results: dict = None
-):
-    if plots_dir.exists():
-        shutil.rmtree(plots_dir)
-    plots_dir.mkdir(parents=True, exist_ok=True)
-    metric_results = metric_results or {}
-
-    # build unique short save names per group
-    used, group_names = {}, {}
-    for group in groups:
-        base = safe_name(group)[:50]
-        n = used.get(base, 0)
-        used[base] = n + 1
-        group_names[group] = base if n == 0 else f"{base}_{n}"
-
-    # per-group plots (states, forces, variable)
-    for group, info in groups.items():
-        objs = ([info["reference"]] if info["reference"] is not None else []) + info[
-            "models"
-        ]
-        sname = group_names[group]
-        for plot_name, active in plot_options.items():
-            if isinstance(active, bool) and not active:
-                continue
-            if plot_name in METRIC_PLOT_DISPATCH:
-                continue
-            if plot_name not in PLOT_DISPATCH:
-                log.warning(
-                    "plot_option '%s' not in PLOT_DISPATCH, skipping", plot_name
-                )
-                continue
-            log.info("  plot [%s]: %s", sname, plot_name)
-            try:
-                fn = PLOT_DISPATCH[plot_name]
-                if isinstance(active, bool):
-                    fn(objs, save_path=plots_dir, name=sname)
-                else:
-                    fn(objs, active, save_path=plots_dir, name=sname)
-            except Exception as e:
-                log.error("  plot failed [%s / %s]: %s", sname, plot_name, e)
-
-    # metric plots (once, after all groups)
-    for plot_name, active in plot_options.items():
-        if isinstance(active, bool) and not active:
-            continue
-        if plot_name not in METRIC_PLOT_DISPATCH:
-            continue
-        log.info("  metric plot: %s", plot_name)
-        try:
-            fn = METRIC_PLOT_DISPATCH[plot_name]
-            fn(metric_results, plots_dir, active)
-        except Exception as e:
-            log.error("  metric plot failed [%s]: %s", plot_name, e)
-
-
 # %% MAIN
 
 
@@ -355,19 +282,18 @@ def main():
         len(config.wave_sources),
         len(config.solvers),
     )
+    if config.plot_options:
+        log.info("plot_options in the validate config are ignored -- use run_metric.py")
 
     run_dir = OUT_DIR / "validated_case" / config_path.stem
     data_dir = run_dir / "data"
-    plots_dir = run_dir / "plots"
 
     # existing output handling
     if run_dir.exists():
         answer = input(
             f"Output folder '{run_dir}' already exists. Choose an option:\n"
-            "  [1] erase and redo all\n"
+            "  [1] erase and redo all (also erases its metric results and plots)\n"
             "  [2] stop, do nothing\n"
-            "  [3] load saved figures\n"
-            "  [4] remake plots only (reuse existing CSVs)\n"
             "> "
         ).strip()
 
@@ -390,25 +316,6 @@ def main():
                         log.error("Could not erase folder after 5 attempts: %s", e)
                         log.error("Try pausing OneDrive sync and re-running.")
                         return
-        elif answer == "3":
-            figs = reopen_saved_figures(plots_dir)
-            if figs:
-                plt.show()
-            return
-        elif answer == "4":
-            # reload wave sources to get CFD references, then load SimRun CSVs
-            runs = resolve_wave_sources(config.wave_sources)
-            groups = load_existing_simruns(data_dir, config, runs)
-            if not groups:
-                log.error("No SimRun CSVs found to reload.")
-                return
-            # load metrics from existing CSVs — no recomputation
-            metric_dir = run_dir / "metric"
-            metric_results_r4 = Metric.load(metric_dir)
-            run_plots(groups, plots_dir, config.plot_options, metric_results_r4)
-            plt.show()
-            log.info("Done (remake plots).")
-            return
         else:
             log.info("Stopped, nothing changed.")
             return
@@ -432,6 +339,17 @@ def main():
     if not check_dt_mismatch(runs, config.solvers):
         return
 
+    # save synthetic waves (CFD wave data already lives with the handled case)
+    for run in runs:
+        if run.get("wave") is not None:
+            run["wave"].save(run_dir / "wave", name=safe_name(run["group"]))
+            log.info(
+                "Saved synthetic wave '%s': %d components, eta_rec NRMSE (true) %.2e",
+                run["group"],
+                len(run["wave"].comp),
+                run["wave"].reconstruction_nrmse(),
+            )
+
     model_entries = {}  # name -> (model_def, hs)
     for m in config.models:
         name = m["name"]
@@ -443,6 +361,13 @@ def main():
     if not model_entries:
         log.error("No usable model definitions.")
         return
+
+    # trace: copy of each model definition used by this run
+    for name in model_entries:
+        dst = run_dir / "models" / name / "model.json"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(MODEL_DIR / name / "model.json", dst)
+    log.info("Model definitions copied to %s", run_dir / "models")
 
     # compute conservative time margins across all models
     t_warmup, t_causal = 0.0, 0.0
@@ -460,7 +385,6 @@ def main():
         for s in config.solvers
     ]
 
-    groups = {}
     n_failed = 0
 
     pbar = tqdm(combos, unit="run", miniters=1, dynamic_ncols=True)
@@ -480,7 +404,14 @@ def main():
                 wave_components=run.get("wave_components"),
                 pto=run["pto"],
                 interpolation=solver_entry.get("interpolation", {}),
+                reference=run["reference"],
             )
+            # initial state: CFD state at t0 for CFD cases (mitigates the start
+            # transient), at rest for synthetic waves (radiation states at 0)
+            x0 = xdot0 = 0.0
+            if run["reference"] is not None:
+                x0 = float(run["reference"].dataset["x"].iloc[0])
+                xdot0 = float(run["reference"].dataset["xdot"].iloc[0])
             result = SimRun.simulate(
                 model,
                 get_solver(solver_entry["method"]),
@@ -489,21 +420,24 @@ def main():
                 dt=solver_entry["dt"],
                 eta_t=run["eta_t"],
                 eta_values=run["eta_values"],
+                x0=x0,
+                xdot0=xdot0,
                 label=label,
             )
             # clip to physically valid window (excitation + radiation margins)
             if t_warmup > 0 or t_causal > 0:
                 result = result.clip(t_warmup=t_warmup, t_causal=t_causal)
+
+            # timing metric -- computed here, stored as constant CSV columns
             phys_s = float(run["eta_t"][-1]) - float(run["eta_t"][0])
+            result.dataset["sim_time"] = result.sim_time
+            result.dataset["time_ratio"] = phys_s / result.sim_time
+
             tqdm.write(
                 f"  {label[:50]} | {run['group'][:40]}"
                 f"  [{result.sim_time:.2f}s wall, {phys_s / result.sim_time:.0f}x real-time]"
             )
             result.save(data_dir, name=safe_name(run["group"]), suffix=safe_name(label))
-            g = groups.setdefault(
-                run["group"], {"reference": run["reference"], "models": []}
-            )
-            g["models"].append(result)
 
         except Exception as e:
             n_failed += 1
@@ -512,22 +446,14 @@ def main():
 
     log.info("Simulated: %d/%d succeeded", len(combos) - n_failed, len(combos))
 
-    if not groups:
+    if n_failed == len(combos):
         log.error("No successful simulations.")
         return
 
-    # plot
-    # metrics
-    log.info("Computing metrics...")
-    metric_dir = run_dir / "metric"
-    metric_results = Metric.compute_all(groups, t_warmup=t_warmup, t_causal=t_causal)
-    Metric.save(metric_results, metric_dir)
-
-    # plots — all shown at once after everything is created
-    log.info("Generating plots: %s", [k for k, v in config.plot_options.items() if v])
-    run_plots(groups, plots_dir, config.plot_options, metric_results)
-    plt.show()
-    log.info("Done.")
+    log.info(
+        'Done. For metrics and plots: run_metric.py with "validated_case": "%s"',
+        config_path.stem,
+    )
 
 
 if __name__ == "__main__":

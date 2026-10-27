@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from source.config import MODEL_DIR
-from source.classes.Model import Model, decompose_wave
+from source.classes.Model import Model
 from source.classes.SimRun import SimRun, get_solver
 
 """
@@ -58,13 +58,6 @@ class Optimizer:
         else:
             self.t_warmup, self.t_causal = 0.0, 0.0
 
-        ft = self.model_def.get("force_terms", {})
-        self.n_wave_components = (
-            ft.get("n_wave_components", 50)
-            if ft.get("excitation") == "fk_nonlinear"
-            else 50
-        )
-
     # %% BASE MODEL LOADING
 
     @staticmethod
@@ -80,7 +73,7 @@ class Optimizer:
         hydro_sphere = None
         pkl_name = model_def.get("body", {}).get("hydro_sphere_pkl")
         if pkl_name:
-            pkl_path = MODEL_DIR / "bem" / f"{pkl_name}.pkl"
+            pkl_path = MODEL_DIR / "bem" / pkl_name / f"{pkl_name}.pkl"
             with open(pkl_path, "rb") as f:
                 hydro_sphere = pickle.load(f)
         return model_def, hydro_sphere
@@ -95,12 +88,8 @@ class Optimizer:
 
         eta_t = obj.dataset["t"].to_numpy()
         eta_values = obj.dataset["eta"].to_numpy()
-        ft = md.get("force_terms", {})
-        wc = (
-            decompose_wave(eta_values, eta_t, n_max=self.n_wave_components)
-            if ft.get("excitation") == "fk_nonlinear"
-            else None
-        )
+        # wave components saved with the handled CFD case (DataHandle)
+        wc = obj.wave_components() if Model.needs_wave_components(md) else None
 
         model = Model.from_config(
             md,
@@ -110,6 +99,7 @@ class Optimizer:
             wave_components=wc,
             pto={"damping": obj.damping, "stiffness": obj.stiffness},
             interpolation=interpolation,
+            reference=obj,
         )
         result = SimRun.simulate(
             model,
@@ -129,10 +119,10 @@ class Optimizer:
         """Run the base model without viscous drag."""
         eta_t = obj.dataset["t"].to_numpy()
         eta_values = obj.dataset["eta"].to_numpy()
-        ft = self.model_def.get("force_terms", {})
+        # wave components saved with the handled CFD case (DataHandle)
         wc = (
-            decompose_wave(eta_values, eta_t, n_max=self.n_wave_components)
-            if ft.get("excitation") == "fk_nonlinear"
+            obj.wave_components()
+            if Model.needs_wave_components(self.model_def)
             else None
         )
         model = Model.from_config(
@@ -143,6 +133,7 @@ class Optimizer:
             wave_components=wc,
             pto={"damping": obj.damping, "stiffness": obj.stiffness},
             interpolation=interpolation,
+            reference=obj,
         )
         result = SimRun.simulate(
             model,

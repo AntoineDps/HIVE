@@ -1,0 +1,9 @@
+{
+  "validated_case": "test_cfd_input",
+  "reference": "cfd",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "metrics": true
+  }
+}

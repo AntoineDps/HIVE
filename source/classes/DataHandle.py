@@ -1,16 +1,19 @@
 import json
+import logging
 
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-from source.function.load_hydro_json import load_hydro_json
 from source.function.sea_state_utils import eta2all, CWR
 from source.function.fe_conv import fe_conv
 from source.function.resample import resample
 from source.function.save_pathing import save_pathing
 from source.classes.Plotter import Plotter
+from source.classes.Wave import Wave
+
+log = logging.getLogger(__name__)
 
 #! check fr
 #! check fe
@@ -51,6 +54,7 @@ class DataHandle:
         self.data = data_name
         self.rho = rho
         self.g = g
+        self.wave_comp = None  # wave components (A, w, k, phi), see decompose_wave
 
         # build case file
         self.param2case(T_case, H_case)
@@ -113,6 +117,7 @@ class DataHandle:
             self.wave_params = pd.read_csv(
                 (case_path / f"{self.save_name}_wave").with_suffix(".csv")
             )
+            self._load_wave_comp(case_path, self.save_name)
         # look for existing specific name file (legacy)
         elif (case_path.with_suffix(".csv")).is_file():
             case_path = case_path.parent / case_path.name.rsplit("_", 1)[0]
@@ -130,6 +135,7 @@ class DataHandle:
             self.wave_params = pd.read_csv(
                 (case_path / f"{self.case}_wave").with_suffix(".csv")
             )
+            self._load_wave_comp(case_path, self.case)
 
             # process from scratch
         else:
@@ -175,11 +181,124 @@ class DataHandle:
             df_all.reset_index(drop=True, inplace=True)
             self.dataset = df_all
 
+    def _load_wave_comp(self, case_path: Path, name: str):
+        path = case_path / f"{name}_wave_recon.csv"
+        if path.is_file():
+            self.wave_comp = pd.read_csv(path)
+
+    def decompose_wave(self, energy_fraction=Wave.DEFAULT_ENERGY_FRACTION):
+        """
+        Decompose the recorded eta into wave components via Wave (type
+        "import"). Call on the final time grid (after resample).
+        Stores:
+          self.wave_comp       : DataFrame A, w, k, phi (all components of
+                                 the band holding energy_fraction of the energy)
+          dataset["eta_rec"]   : recomposed elevation from those components
+          wave_params columns  : wave_energy_fraction, n_wave_comp, w_start,
+                                 w_end, eta_rec_nrmse_true (fit of eta_rec vs eta)
+          wave_params rows     : spectrum cut to the same band, so the w (or f)
+                                 rows of _wave.csv and _wave_recon.csv match
+        All are written by save(). Returns eta_rec_nrmse_true.
+        """
+        wave = Wave(
+            type="import",
+            T=self.T_case,
+            H=self.H_case,
+            t=self.dataset["t"].to_numpy(),
+            eta=self.dataset["eta"].to_numpy(),
+            energy_fraction=energy_fraction,
+        )
+        self.wave_comp = wave.comp
+        self.dataset["eta_rec"] = wave.eta_rec
+
+        nrmse = wave.reconstruction_nrmse()
+
+        # same frequency vector for the spectrum (_wave.csv) and the
+        # components (_wave_recon.csv): keep the spectrum rows inside the band
+        x_col = "w" if "w" in self.wave_params.columns else "f"
+        x_w = self.wave_params[x_col].to_numpy() * (1.0 if x_col == "w" else 2 * np.pi)
+        w_c = wave.comp["w"].to_numpy()
+        tol = 0.5 * float(np.median(np.diff(w_c))) if len(w_c) > 1 else 1e-9
+        in_band = (x_w >= w_c.min() - tol) & (x_w <= w_c.max() + tol)
+        self.wave_params = self.wave_params[in_band].reset_index(drop=True)
+        if len(self.wave_params) != len(w_c):
+            log.warning(
+                "%s: %d spectrum rows vs %d wave components in the band",
+                self.label,
+                len(self.wave_params),
+                len(w_c),
+            )
+
+        self.wave_params["wave_energy_fraction"] = energy_fraction
+        self.wave_params["n_wave_comp"] = len(wave.comp)
+        self.wave_params["w_start"] = float(wave.comp["w"].min())
+        self.wave_params["w_end"] = float(wave.comp["w"].max())
+        self.wave_params["eta_rec_nrmse_true"] = nrmse
+        return nrmse
+
+    def compute_nonlinear_forces(self, hydro_sphere, n_wave_components=None):
+        """
+        Forces evaluated with the CFD motion (x, xdot) and the reconstructed
+        wave eta(x, t), with the same force classes as the models (same column
+        names, so model and CFD can be compared by name):
+          fhs_nl_eta_x     V_sub static (reference z = eta), panels, incl. -m*g
+          fhs_nl_eta_z0_x  Giorgi static (reference z = 0), panels, incl. -m*g
+          f_fk_nl_x        nonlinear FK dynamic pressure, panels
+        Call after decompose_wave. Needs hydro_sphere.panels (skipped with a
+        warning otherwise). n_wave_components: components of the FK dynamic
+        pressure (None = all of the band).
+        """
+        from source.classes.Model import PanelPressure
+
+        panels = getattr(hydro_sphere, "panels", None)
+        if panels is None:
+            log.warning(
+                "%s: no mesh in the HydroSphere -- fhs_nl_eta_x, fhs_nl_eta_z0_x, "
+                "f_fk_nl_x not computed",
+                self.label,
+            )
+            return
+        ds = self.dataset
+        t = ds["t"].to_numpy()
+        X = np.column_stack([ds["x"].to_numpy(), ds["xdot"].to_numpy()])
+        m = hydro_sphere.mass
+        comps = self.wave_components()
+        terms = [
+            PanelPressure(  # Giorgi static + FK dynamic, one panel pass
+                panels, self.rho, self.g, m, "x", "z0", True,
+                wave_components=comps, n_max=n_wave_components,
+                static_name="fhs_nl_eta_z0_x", dynamic_name="f_fk_nl_x",
+            ),
+            PanelPressure(  # V_sub static
+                panels, self.rho, self.g, m, "x", "eta", False,
+                wave_components=comps, static_name="fhs_nl_eta_x",
+            ),
+        ]
+        for term in terms:
+            rows = [term.compute_parts(ti, Xi, interpolate=True) for ti, Xi in zip(t, X)]
+            for col in term.output_names:
+                ds[col] = [row[col] for row in rows]
+
+    def wave_components(self) -> list:
+        """
+        Wave components as a list of (A, w, k, phi) for FKNonlinear.
+        Uses the components saved when the case was handled. Cases handled
+        before the decomposition existed are decomposed in memory (warning).
+        """
+        if self.wave_comp is None:
+            log.warning(
+                "No saved wave components for %s -- decomposing in memory with "
+                "energy_fraction=%s. Re-run run_handle_data to store them.",
+                self.label,
+                Wave.DEFAULT_ENERGY_FRACTION,
+            )
+            self.decompose_wave()
+        return Wave.comp_to_tuples(self.wave_comp)
+
     def processData(
         self,
         r=None,
         hydro_sphere=None,
-        full_hyd_json_path=None,
         freq="f",
         S_type="JONSWAP",
         gamma=3.3,
@@ -203,7 +322,8 @@ class DataHandle:
             LIN:
             fhyd_lin: total linear fluid force from BEM [computed]
             fhd_lin_comp: equivalent to fe + fr_lin, linear hydrodynamic force [computed]
-            fe_lin : fe from linear convolution [computed]
+            fe_lin : fe from linear convolution (total IRF) [computed]
+            f_fk_lin, fd_lin : its Froude-Krylov and diffraction parts [computed]
             fr_lin : total linear radiation force [computed]
             fr_damp : damping part of radiation from radiation state-space [computed]
             fhs_lin: linear hydrostatic force (including gravity) [computed]
@@ -256,6 +376,9 @@ class DataHandle:
         if r is not None:
             m = self.rho * 2 / 3 * np.pi * r**3
             self.dataset["fg"] = -m * self.g
+            # total force on the body from the CFD: fluid force + weight
+            if "fhyd_cfd" in self.dataset.columns:
+                self.dataset["ftot"] = self.dataset["fhyd_cfd"] + self.dataset["fg"]
             self.dataset["fi"] = m * self.dataset["xddot"]
 
         # base hydro
@@ -283,22 +406,21 @@ class DataHandle:
 
             self.dataset["fb_lin"] = self.dataset["fhs_lin"] - self.dataset["fg"]
 
-        if hydro_sphere is not None or full_hyd_json_path is not None:
-            if hydro_sphere is not None:
-                fe_irf = hydro_sphere.fe_irf
-                t_irf = hydro_sphere.t_irf
-                rad_ss = hydro_sphere.rad_ss
-                ma_inf = hydro_sphere.ma_inf
-            else:
-                data = load_hydro_json(full_hyd_json_path)
-                fe_irf = data["fe_irf"]
-                t_irf = data["t_irf"]
-                rad_ss = data["rad_ss"]
-                ma_inf = data["ma_inf"]
+        if hydro_sphere is not None:
+            fe_irf = hydro_sphere.fe_irf
+            t_irf = hydro_sphere.t_irf
+            rad_ss = hydro_sphere.rad_ss
+            ma_inf = hydro_sphere.ma_inf
 
-            # fe
+            # fe (total, F2T IRF) and its parts: Froude-Krylov, diffraction
             self.dataset["fe_lin"] = fe_conv(
                 self.dataset["eta"], fe_irf, self.dataset["t"], t_irf, resample="irf"
+            )
+            self.dataset["f_fk_lin"] = fe_conv(
+                self.dataset["eta"], hydro_sphere.fk_irf, self.dataset["t"], t_irf, resample="irf"
+            )
+            self.dataset["fd_lin"] = fe_conv(
+                self.dataset["eta"], hydro_sphere.diff_irf, self.dataset["t"], t_irf, resample="irf"
             )
 
             # fr
@@ -349,7 +471,7 @@ class DataHandle:
                 self.dataset["fhyd_cfd"] - self.dataset["fb_nl_eta"]
             )
 
-            if hydro_sphere is not None or full_hyd_json_path is not None:  #!
+            if hydro_sphere is not None:
                 self.dataset["fhd_lin"] = (
                     self.dataset["fhyd_cfd"]
                     - self.dataset["fb_lin"]
@@ -442,6 +564,9 @@ class DataHandle:
         # save to csv
         self.dataset.to_csv(full_path_data, index=False, encoding="utf-8")
         self.wave_params.to_csv(full_path_wave, index=False, encoding="utf-8")
+        if self.wave_comp is not None:
+            full_path_comp = save_pathing(path, name, "wave_recon", ".csv")
+            self.wave_comp.to_csv(full_path_comp, index=False, encoding="utf-8")
 
     @property
     def label(self):
@@ -548,7 +673,32 @@ class DataHandle:
     def plot_seastate(objs, save_path=None, name=None):
         DataHandle.plot_spectrum(objs, save_path=save_path, name=name)
         DataHandle.plot_line(objs, y="eta", save_path=save_path, name=name)
+        DataHandle.plot_eta_rec(objs, save_path=save_path)
         DataHandle.plot_grid_ss(objs, save_path=save_path, name=name)
+
+    @staticmethod
+    def plot_eta_rec(objs, save_path=None):
+        """Measured eta vs recomposed eta_rec, one figure per case, with the
+        fit (eta_rec_nrmse_true from the wave decomposition) in the title."""
+        if not isinstance(objs, (list, tuple)):
+            objs = [objs]
+        for obj in objs:
+            for col, where in (("eta_rec", obj.dataset), ("eta_rec_nrmse_true", obj.wave_params)):
+                if col not in where.columns:
+                    raise KeyError(
+                        f"'{col}' not found for case '{obj.label}': rerun "
+                        f"run_handle_data so the wave is decomposed"
+                    )
+            nrmse = float(obj.wave_params["eta_rec_nrmse_true"].iloc[0])
+            DataHandle.plot_line(
+                [obj],
+                y=["eta", "eta_rec"],
+                ylabel="eta [m]",
+                title=f"eta vs eta_rec  —  {obj.label}  (NRMSE = {nrmse:.2e})",
+                save_path=save_path,
+                name=obj.label,
+                suffix="eta_rec",
+            )
 
     @staticmethod
     def plot_spectrum(objs, save_path=None, name=None):
@@ -699,18 +849,37 @@ class DataHandle:
 
     # variable: takes a column name or list of column names instead of true/false
     @staticmethod
+    def variable_entries(variable):
+        """Normalise the "variable" plot option. Each entry is a column name
+        (own figure) or a list of column names (overlaid on one figure).
+        Returns [(columns, tag)], tag = names joined by '_' (title, file name)."""
+        entries = variable if isinstance(variable, list) else [variable]
+        out = []
+        for entry in entries:
+            cols = [entry] if isinstance(entry, str) else list(entry)
+            if not cols or not all(isinstance(c, str) for c in cols):
+                raise ValueError(
+                    f"'variable' entries must be a column name or a list of "
+                    f"column names, got {entry!r}"
+                )
+            out.append((cols, "_".join(cols)))
+        return out
+
+    @staticmethod
     def plot_variable(objs, variable, save_path=None, name=None):
-        """Plot one or more dataset columns by name via plot_line."""
-        variables = variable if isinstance(variable, list) else [variable]
-        for var in variables:
+        """Plot dataset columns by name via plot_line. A sub-list overlays its
+        columns on one figure, e.g. [["eta", "eta_rec"], "x"].
+        name (the wave/case name) is added to the title, like plot_states."""
+        for cols, tag in DataHandle.variable_entries(variable):
+            label = " vs ".join(cols)
             DataHandle.plot_line(
                 objs,
-                y=var,
-                ylabel=var,
-                title=f"{var}  —  {name}" if name else var,
+                y=cols[0] if len(cols) == 1 else cols,  # string keeps shortcuts
+                ylabel=cols[0] if len(cols) == 1 else "Value",
+                title=f"{label}  —  {name}" if name else label,
                 save_path=save_path,
                 name=name,
-                suffix=var,
+                suffix=f"variable_{tag}",  # distinct from forces/states files
             )
 
     # hydro

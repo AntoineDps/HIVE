@@ -7,20 +7,25 @@ from source.config import DATA_DIR, MODEL_DIR
 """
 # -------------------------------------------------------------------------
 # Name:            run_makeHydroSphere.py
-# Description:     create HydroSphere object and save it for later use
+# Description:     create HydroSphere object from the WAMIT output and save it
+#                  for later use, with its plots
 #
 # Author:          Antoine
-# Collaborator:    
+# Collaborator:
 # Date created:    04/2026
-# Data:            [Any relevant data sources or descriptions]
+# Data:            WAMIT output in data/bem/<name>/
 # Project:         surrogate_hydro
 #
-# Inputs: 
-# - [r]: radius and json hyd_file, object name and path
+# Inputs:
+# - [name, r]: object name and radius
+# - [rho, g, ulen]: density, gravity, WAMIT length scale (dimensionalisation)
+# - [n_state, rad_tol]: radiation state space fit (max order, tolerance)
 # - [mesh, n_phi, n_theta]: mesh flag and mesh parameters
 #
-# Outputs:
-# - [HydroSphere.pkl]: HydroSphere object
+# Outputs (source/models/bem/<name>/):
+# - [<name>.pkl]: HydroSphere object
+# - [<name>_*.png]: hydro coefficients, excitation (total vs FK + diffraction),
+#   excitation IRF, radiation fit, PI gains, mesh
 #
 # Dependencies:
 # - [HydroSphere.py]: HydroSphere class
@@ -30,26 +35,48 @@ from source.config import DATA_DIR, MODEL_DIR
 # %% INPUT
 
 # buoy
+name = "r5"
 r = 5
-full_hyd_file = DATA_DIR / "bem" / "wamit" / "sphere" / "xModel.json"
+
+# WAMIT output: data/bem/<name>/<name>.1, .3, .3fk, .3sc, _JR.3, _KR.1
+wamit_dir = DATA_DIR / "bem" / name
+rho = 1025
+g = 9.81
+ulen = 1.0
+
+# radiation state space: orders 1..n_state tried, lowest stable order with
+# fit error (NMSE) <= rad_tol kept (else the best stable fit)
+n_state = 6
+rad_tol = 1e-4
 
 # mesh
 mesh = True
-n_phi = 20
-n_eta = 20
+n_phi = 40
+n_theta = 40
 
-# output saving
+# plots: shown on screen (always saved)
+show_plots = True
+
+# output saving: source/models/bem/<name>/<name>.pkl
 out_path = MODEL_DIR / "bem"
 
 # %% INITIALIZE HYDROSPHERE
 
-HS = HydroSphere(r, full_hyd_file)
+HS = HydroSphere(
+    name,
+    r,
+    wamit_dir,
+    rho=rho,
+    g=g,
+    ulen=ulen,
+    n_state=n_state,
+    rad_tol=rad_tol,
+)
 
 if mesh:
-    HS.make_mesh(n_eta, n_phi)
+    HS.make_mesh(n_theta, n_phi)
 
-    HS.plot_mesh()
+# %% SAVE OBJECT AND PLOTS
 
-# %% SAVE OBJECT
-
-HS.save(path=out_path)
+folder = HS.save(out_path)
+HS.plot_all(save_dir=folder, show=show_plots)

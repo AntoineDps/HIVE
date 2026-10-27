@@ -6,22 +6,22 @@ This page tracks planned features, missing integrations, and known issues in HIV
 
 ## Priority
 
-### fix title variable plot for validate
-### implement fr_lin and fr_damp from validate
-
-### 1. debug, verify raw data and check associate handle csv names and doc
-### 2. nonlinear FK, diffracted wave, `n_wave_components` input from wave source to model, etc
+### 1. diffracted wave
+### 2. time margin
 ### 3. implement robust test case
+### 5. update doc
 
-### 4. adapt code for multi wave gauge data (need Bona)
-### 5. compute PI gains (need Bona)
-### 6. for interpolation option, merge fe and fk
-### 7. read plot option
-### 8. synthetic wave output csv name same format as cfd_case
-### 9. Metric.md
-### 10. rename output scalar metric .csv file
-### 11. add wave length to the wave processed file
-### 12. separate metric and validate (add run_metric that compute metric from a validated case with plot options)
+### 4. compute PI gains (need Bona)
+
+### 5. report
+
+### 6. console print fix: last run not displayed, progression bar instead
+### 5. read plot option, run_metric, etc
+### 6. synthetic wave output csv name same format as cfd_case
+### 7. add wave length to the wave processed file
+### 8. Metric.md and other updates...
+
+### 9. adapt code for multi wave gauge data (need Bona)
 
 ## Pipeline gaps
 
