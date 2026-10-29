@@ -1,0 +1,77 @@
+{
+  "models": [
+    {
+      "name": "lin_syn"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "synthetic",
+      "wave_type": "irr",
+      "T": 6.5,
+      "H": 2.0,
+      "gamma": 3.3,
+      "duration": 150,
+      "dw": 0.01,
+      "w_end": 8.0,
+      "wave_energy_fraction": 0.999
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.01,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.1,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.5,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.5,
+      "interpolation": {
+        "restoring": "cubic",
+        "excitation": "cubic",
+        "cfd": "cubic"
+      }
+    }
+  ],
+  "eta_inputs": [
+    {
+      "type": "true"
+    }
+  ],
+  "simulation": [
+    {
+      "type": "closed_loop"
+    }
+  ]
+}

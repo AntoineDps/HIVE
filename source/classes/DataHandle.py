@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-from source.function.sea_state_utils import eta2all, CWR
+from source.function.sea_state_utils import eta2all, CWR, wave_length, waveJ
 from source.function.fe_conv import fe_conv
 from source.function.resample import resample
 from source.function.save_pathing import save_pathing
@@ -39,6 +39,7 @@ class DataHandle:
             "fvel_z_m_s_": "xdot",
             "Elevation_0_m_": "eta",
             "ForceFluid_z_N_": "fhyd_cfd",
+            "ForceTotal_z_N_": "ftot",
         },
         g=9.81,
         rho=1025,
@@ -157,6 +158,11 @@ class DataHandle:
 
             # rename
             df_all = df_all.rename(columns=data_name)
+            missing = sorted(set(data_name) - set(cols_to_keep))
+            if missing:
+                raise KeyError(
+                    f"{self.case}: CFD column(s) {missing} not found in {files}"
+                )
 
             # cut the dataframe if NaNs exist
             nan_row_idx = df_all.isna().any(axis=1).idxmax()
@@ -207,6 +213,7 @@ class DataHandle:
             t=self.dataset["t"].to_numpy(),
             eta=self.dataset["eta"].to_numpy(),
             energy_fraction=energy_fraction,
+            water_depth=self.water_depth,
         )
         self.wave_comp = wave.comp
         self.dataset["eta_rec"] = wave.eta_rec
@@ -265,17 +272,36 @@ class DataHandle:
         comps = self.wave_components()
         terms = [
             PanelPressure(  # Giorgi static + FK dynamic, one panel pass
-                panels, self.rho, self.g, m, "x", "z0", True,
-                wave_components=comps, n_max=n_wave_components,
-                static_name="fhs_nl_eta_z0_x", dynamic_name="f_fk_nl_x",
+                panels,
+                self.rho,
+                self.g,
+                m,
+                "x",
+                "z0",
+                True,
+                wave_components=comps,
+                n_max=n_wave_components,
+                water_depth=hydro_sphere.water_depth,
+                static_name="fhs_nl_eta_z0_x",
+                dynamic_name="f_fk_nl_x",
             ),
             PanelPressure(  # V_sub static
-                panels, self.rho, self.g, m, "x", "eta", False,
-                wave_components=comps, static_name="fhs_nl_eta_x",
+                panels,
+                self.rho,
+                self.g,
+                m,
+                "x",
+                "eta",
+                False,
+                wave_components=comps,
+                water_depth=hydro_sphere.water_depth,
+                static_name="fhs_nl_eta_x",
             ),
         ]
         for term in terms:
-            rows = [term.compute_parts(ti, Xi, interpolate=True) for ti, Xi in zip(t, X)]
+            rows = [
+                term.compute_parts(ti, Xi, interpolate=True) for ti, Xi in zip(t, X)
+            ]
             for col in term.output_names:
                 ds[col] = [row[col] for row in rows]
 
@@ -297,6 +323,7 @@ class DataHandle:
 
     def processData(
         self,
+        water_depth,
         r=None,
         hydro_sphere=None,
         freq="f",
@@ -345,6 +372,16 @@ class DataHandle:
             S_type=self.S_type,
             gamma=self.gamma,
         )
+        # water depth (input: m or "deep"), depth type (from h / L0) and wave
+        # length at the energy period Te with the formula of that depth type
+        Te = float(self.wave_params["Te"].iloc[0])
+        Hs = float(self.wave_params["Hs"].iloc[0])
+        L, kind = wave_length(Te, water_depth)
+        self.wave_params["water_depth"] = water_depth
+        self.wave_params["depth_type"] = kind
+        self.wave_params["wave_length"] = L
+        # energy flux with the group velocity of that depth
+        self.wave_params["J"] = waveJ(Te, Hs, self.wave_type, water_depth=water_depth)
 
         # fpto
         self.dataset["fd_pto"] = -self.damping * self.dataset["xdot"]
@@ -376,11 +413,9 @@ class DataHandle:
         if r is not None:
             m = self.rho * 2 / 3 * np.pi * r**3
             self.dataset["fg"] = -m * self.g
-            # total force on the body from the CFD: fluid force + weight
-            if "fhyd_cfd" in self.dataset.columns:
-                self.dataset["ftot"] = self.dataset["fhyd_cfd"] + self.dataset["fg"]
-                # role column shared with the models (total fluid force, no gravity)
-                self.dataset["F_hyd"] = self.dataset["fhyd_cfd"]
+            # ftot: total force on the body, read from the CFD (ForceTotal)
+            # role column shared with the models (total fluid force, no gravity)
+            self.dataset["F_hyd"] = self.dataset["fhyd_cfd"]
             self.dataset["fi"] = m * self.dataset["xddot"]
 
         # base hydro
@@ -416,13 +451,13 @@ class DataHandle:
 
             # fe (total, F2T IRF) and its parts: Froude-Krylov, diffraction
             self.dataset["fe_lin"] = fe_conv(
-                self.dataset["eta"], fe_irf, self.dataset["t"], t_irf, resample="irf"
+                self.dataset["eta"], fe_irf, self.dataset["t"], t_irf
             )
             self.dataset["f_fk_lin"] = fe_conv(
-                self.dataset["eta"], hydro_sphere.fk_irf, self.dataset["t"], t_irf, resample="irf"
+                self.dataset["eta"], hydro_sphere.fk_irf, self.dataset["t"], t_irf
             )
             self.dataset["fd_lin"] = fe_conv(
-                self.dataset["eta"], hydro_sphere.diff_irf, self.dataset["t"], t_irf, resample="irf"
+                self.dataset["eta"], hydro_sphere.diff_irf, self.dataset["t"], t_irf
             )
 
             # fr
@@ -571,6 +606,17 @@ class DataHandle:
             self.wave_comp.to_csv(full_path_comp, index=False, encoding="utf-8")
 
     @property
+    def water_depth(self):
+        """Water depth of the case (input of the handled case): m or "deep"."""
+        if self.wave_params is None or "water_depth" not in self.wave_params.columns:
+            raise KeyError(
+                f"{self.label}: no water_depth in the wave parameters -- re-run "
+                "run_handle_data (water_depth input)"
+            )
+        v = self.wave_params["water_depth"].iloc[0]
+        return "deep" if v == "deep" else float(v)
+
+    @property
     def label(self):
         def _f(v: float) -> str:
             return f"{float(v):.1f}".replace(".", "p")
@@ -685,7 +731,10 @@ class DataHandle:
         if not isinstance(objs, (list, tuple)):
             objs = [objs]
         for obj in objs:
-            for col, where in (("eta_rec", obj.dataset), ("eta_rec_nrmse_true", obj.wave_params)):
+            for col, where in (
+                ("eta_rec", obj.dataset),
+                ("eta_rec_nrmse_true", obj.wave_params),
+            ):
                 if col not in where.columns:
                     raise KeyError(
                         f"'{col}' not found for case '{obj.label}': rerun "

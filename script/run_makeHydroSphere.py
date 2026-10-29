@@ -20,6 +20,8 @@ from source.config import DATA_DIR, MODEL_DIR
 # - [name_input, name_output, r]: WAMIT folder/file name, output (pkl) name,
 #   radius. Several outputs from one WAMIT run, e.g. meshes: r5_m20, r5_m40
 # - [rho, g, ulen]: density, gravity, WAMIT length scale (dimensionalisation)
+# - [water_depth]: water depth of the WAMIT run [m] or "deep" (wave kinematics
+#   of the models: dispersion relation, pressure profile)
 # - [n_state, rad_tol]: radiation state space fit (max order, tolerance)
 # - [mesh, n_phi, n_theta]: mesh flag and mesh parameters
 #
@@ -45,6 +47,7 @@ wamit_dir = DATA_DIR / "bem" / name_input
 rho = 1025
 g = 9.81
 ulen = 1.0
+water_depth = 50  # water depth, or "deep"
 
 # radiation state space: orders 1..n_state tried, lowest stable order with
 # fit error (NMSE) <= rad_tol kept (else the best stable fit)
@@ -69,6 +72,7 @@ HS = HydroSphere(
     name_output,
     r,
     wamit_dir,
+    water_depth,
     rho=rho,
     g=g,
     ulen=ulen,

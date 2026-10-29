@@ -38,14 +38,16 @@ nav:
       - run_handle_data: manual/run_handle_data.md
       - run_identify: manual/run_identify.md
       - run_validate: manual/run_validate.md
+      - run_metric: manual/run_metric.md
       - run_plot: manual/run_plot.md
       - Model: manual/model.md
       - Solver: manual/solver.md
       - Metric: manual/metric.md
+      - run_makeHydroSphere: manual/run_makeHydroSphere.md
       - Documentation: manual/documentation.md
   - Test run: 
-    - handle data: test/test_handle_data.md
-    - identify: test/test_identify.md
-    - validate: test/test_validate.md
-    - metric: test/test_metric.md
+    - handle data: test_/test_handle_data.md
+    - identify: test_/test_identify.md
+    - validate: test_/test_validate.md
+    - metric: test_/test_metric.md
   - Roadmap: roadmap.md

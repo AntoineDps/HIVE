@@ -195,6 +195,92 @@ def S2eta(x, S, t, freq="f"):
     return t, eta, phi, A
 
 
+def wavenumber(w, water_depth="deep", g=9.81, tol=1e-10, max_iter=100):
+    """
+    Wavenumber k [rad/m] of angular frequency w (scalar or array) from the
+    linear dispersion relation w^2 = g k tanh(k h), valid in any depth (deep,
+    intermediate, shallow). water_depth: h [m], or "deep" (k = w^2 / g).
+    Newton iteration from the deep-water k, stopped when the relative change
+    of every k is below tol (error if not converged in max_iter iterations).
+    """
+    w = np.asarray(w, dtype=float)
+    k = w**2 / g
+    if water_depth == "deep":
+        return k
+    if isinstance(water_depth, str):
+        raise ValueError(
+            f'water_depth must be a depth in m or "deep", got {water_depth!r}'
+        )
+    h = float(water_depth)
+    if h <= 0:
+        raise ValueError(f"water depth must be > 0, got {water_depth!r}")
+    k = np.where(k > 0, np.maximum(k, w / np.sqrt(g * h)), k)  # start >= shallow k
+    for _ in range(max_iter):
+        th = np.tanh(k * h)
+        df = g * th + g * k * h * (1 - th**2)
+        dk = np.where(df > 0, (g * k * th - w**2) / np.where(df > 0, df, 1.0), 0.0)
+        k = k - dk
+        if np.all(np.abs(dk) <= tol * np.maximum(k, 1e-30)):
+            return k
+    raise RuntimeError(f"wavenumber: no convergence in {max_iter} iterations (h={h})")
+
+
+def depth_type(T, water_depth, g=9.81):
+    """
+    Depth type of a wave of period T: "deep", "intermediate" or "shallow",
+    from h / L0 (L0 = g T^2 / (2 pi), deep-water wave length):
+        deep: h/L0 > 1/2,  shallow: h/L0 < 1/20,  intermediate: in between.
+    water_depth: depth h [m], or "deep" (no depth needed).
+    """
+    if water_depth == "deep":
+        return "deep"
+    if isinstance(water_depth, str):
+        raise ValueError(
+            f'water_depth must be a depth in m or "deep", got {water_depth!r} '
+            "(shallow and intermediate formulas need the depth)"
+        )
+    h = float(water_depth)
+    if h <= 0:
+        raise ValueError(f"water depth must be > 0, got {water_depth!r}")
+    ratio = h / (g * T**2 / (2 * np.pi))
+    if ratio > 0.5:
+        return "deep"
+    if ratio < 0.05:
+        return "shallow"
+    return "intermediate"
+
+
+def wave_length(T, water_depth="deep", g=9.81, tol=1e-10, max_iter=100):
+    """
+    Wave length [m] of a wave of period T, with the formula of its depth type
+    (see depth_type):
+        deep         : L = g T^2 / (2 pi)
+        shallow      : L = T sqrt(g h)
+        intermediate : linear dispersion w^2 = g k tanh(k h), L = 2 pi / k,
+                       Newton iteration from the deep-water k, stopped when
+                       the relative change of k is below tol (error if not
+                       converged in max_iter iterations)
+    water_depth: depth h [m], or "deep". Returns (L, depth type).
+    """
+    kind = depth_type(T, water_depth, g)
+    if kind == "deep":
+        return g * T**2 / (2 * np.pi), kind
+    h = float(water_depth)
+    if kind == "shallow":
+        return float(T * np.sqrt(g * h)), kind
+    w = 2 * np.pi / T
+    k = w**2 / g
+    for _ in range(max_iter):
+        th = np.tanh(k * h)
+        dk = (g * k * th - w**2) / (g * th + g * k * h * (1 - th**2))
+        k -= dk
+        if abs(dk) < tol * k:
+            return float(2 * np.pi / k), kind
+    raise RuntimeError(
+        f"wave_length: no convergence in {max_iter} iterations (T={T}, h={h})"
+    )
+
+
 def steepness(T, H):
     g = 9.81
 
@@ -208,16 +294,30 @@ def CWR(P, J, r):
     return CWR
 
 
-def waveJ(T, H, type, rho=1025):
+def waveJ(T, H, type, rho=1025, water_depth="deep"):
+    """
+    Wave energy flux J = E * cg [W/m]:
+        E  = rho g H^2 / 8 (regular, H) or rho g Hs^2 / 16 (irregular, Hs, T = Te)
+        cg = n * w / k,  n = 1/2 (1 + 2 k h / sinh(2 k h)),  k from the
+             dispersion relation (wavenumber); deep water: cg = g T / (4 pi)
+    water_depth: h [m] or "deep" (gives the usual deep-water formulas).
+    """
     g = 9.81  # Acceleration due to gravity [m/s²]
 
     if type == "reg":
-        # Energy flux for regular waves
-        J = rho * g**2 * H**2 * T / (32 * np.pi)
+        E = rho * g * H**2 / 8
     elif type == "irr":
-        # Energy flux for irregular waves
-        J = rho * g**2 * H**2 * T / (64 * np.pi)
+        E = rho * g * H**2 / 16
     else:
         raise ValueError("Invalid wave type. Use 'reg' or 'irr'.")
 
-    return J
+    if water_depth == "deep":
+        cg = g * T / (4 * np.pi)
+    else:
+        w = 2 * np.pi / T
+        k = float(wavenumber(w, water_depth, g))
+        kh = k * float(water_depth)
+        n = 0.5 * (1 + 2 * kh / np.sinh(2 * kh)) if kh < 350 else 0.5
+        cg = n * w / k
+
+    return E * cg

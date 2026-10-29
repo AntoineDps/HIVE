@@ -32,7 +32,7 @@ from source.classes.Wave import Wave
 # - [run.log]: this run's log.
 # - [data.csv]: case timeseries (incl. eta_rec, the recomposed wave, and the
 #   forces from the CFD motion and reconstructed wave: fhs_nl_eta_x,
-#   fhs_nl_eta_z0_x, f_fk_nl_x; ftot = fluid force + weight).
+#   fhs_nl_eta_z0_x, f_fk_nl_x; ftot = total force on the body, from the CFD ForceTotal_z_N_).
 # - [wave.csv]: case wave parameters.
 # - [wave_recon.csv]: wave components A, w, k, phi (eta = sum A cos(w t + phi)),
 #   same w rows as the spectrum in wave.csv (energy band).
@@ -73,7 +73,8 @@ class CaseConfig:
     duration: Optional[float]
     hydro_sphere_pkl: str
     dt: Optional[float]
-    wave_energy_fraction: Optional[float]  # energy band kept by the decomposition
+    water_depth: object  # water depth [m] or "deep" (wave length)
+    wave_energy_fraction: float  # energy band kept by the decomposition
     n_wave_components: Optional[int]  # components of the CFD-side FK force (None = all)
     cases: list
     plot_options: dict
@@ -87,17 +88,16 @@ def load_config(config_path: Path) -> CaseConfig:
     return CaseConfig(
         wave_type=raw["wave_type"],
         cut_time=tuple(raw["cut_time"]),
-        duration=raw.get("duration"),
-        hydro_sphere_pkl=raw.get("hydro_sphere_pkl", raw.get("hyd_json")),
-        dt=raw.get("dt"),
-        wave_energy_fraction=raw.get(
-            "wave_energy_fraction", Wave.DEFAULT_ENERGY_FRACTION
-        ),
+        duration=raw["duration"],
+        hydro_sphere_pkl=raw["hydro_sphere_pkl"],
+        dt=raw["dt"],
+        water_depth=raw["water_depth"],
+        wave_energy_fraction=raw["wave_energy_fraction"],
         n_wave_components=parse_n_wave_components(
             raw["n_wave_components"], "handle case"
         ),
         cases=raw["cases"],
-        plot_options=raw.get("plot_options", {}),
+        plot_options=raw["plot_options"],
     )
 
 
@@ -141,7 +141,16 @@ def process_case(
         cut_time=config.cut_time,
         duration=config.duration,
     )
-    data.processData(r=hydro_sphere.r, hydro_sphere=hydro_sphere, freq="w")
+    data.processData(
+        config.water_depth, r=hydro_sphere.r, hydro_sphere=hydro_sphere, freq="w"
+    )
+    if config.water_depth != hydro_sphere.water_depth:
+        log.warning(
+            "    water depth differs: CFD case %s vs BEM (HydroSphere) %s -- the "
+            "models use the BEM depth",
+            config.water_depth,
+            hydro_sphere.water_depth,
+        )
 
     if config.dt is not None:
         data.resample(new_dt=config.dt)

@@ -1,0 +1,25 @@
+{
+  "name": "cfd_nl_residual",
+  "type": "physics",
+  "description": "Model nonlinear static under flat eta(t) (V_sub, reference z = eta, incl. -mg) + CFD residual hydrodynamic force fhd_nl_eta_r = fhyd_cfd - rho g V_sub + model PTO",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": "nonlinear_eta",
+    "radiation": null,
+    "fk": {
+      "type": "cfd",
+      "force": "fhd_nl_eta_r"
+    },
+    "diffraction": null,
+    "pressure_field": null,
+    "drag": null,
+    "pto": {
+      "stiffness": "cfd",
+      "damping": "cfd"
+    }
+  }
+}

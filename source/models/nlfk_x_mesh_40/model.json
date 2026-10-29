@@ -1,9 +1,9 @@
 {
-  "name": "nlfk_x_mesh_60",
-  "description": "Full nonlinear FK eta(x,t), mesh 60x60",
+  "name": "nlfk_x_mesh_40",
+  "description": "Full nonlinear FK eta(x,t), mesh 40x40",
   "type": "physics",
   "body": {
-    "hydro_sphere_pkl": "r5_m60",
+    "hydro_sphere_pkl": "r5_m40",
     "rho": 1025,
     "g": 9.81
   },

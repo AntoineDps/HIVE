@@ -1,0 +1,10 @@
+{
+  "validated_case": "test_12_physics_mwave",
+  "plot_options": {
+    "states": true,
+    "forces": true,
+    "variable": [],
+    "metrics": true
+  },
+  "reference": "cfd"
+}

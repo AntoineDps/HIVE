@@ -1,11 +1,13 @@
 {
-  "validated_case": "test_4_mesh",
+  "validated_case": "test_4_dt",
   "plot_options": {
     "states": true,
-    "forces": true,
+    "forces": false,
+    "variable": [],
     "metrics": true
   },
   "reference": {
-    "model": "nlfk_mesh_80"
+    "model": "lin_syn",
+    "solver": "RK4 0.01 linlinlin"
   }
 }

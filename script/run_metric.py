@@ -39,9 +39,9 @@ from source.function.sea_state_utils import waveJ
 # - [inputs/metric_case/<name>.json]:
 #       validated_case : name of the run_validate config (= output folder)
 #       reference      : "cfd" (default) -- the CFD case is the reference, or
-#                        {"model": "<model name>", "solver": "<method> dt=<dt>"}
-#                        (solver as in the run label, e.g. "RK4 dt=0.05" or
-#                        "RK4 dt=0.05 fe=off")
+#                        {"model": "<model name>", "solver": "<method> <dt> <interp>"}
+#                        (solver as in the run label, e.g. "RK4 0.05 linlinlin";
+#                        interp = restoring, excitation, cfd as lin/cub/nul)
 #                        -- that model's simulation is the reference (the
 #                        solver is needed only if the case has several).
 #                        Metrics only; plots always show CFD + all models.
@@ -54,8 +54,7 @@ from source.function.sea_state_utils import waveJ
 # Outputs (in out/validated_case/<validated_case>/):
 # - [<name>.json]: copy of the metric config used.
 # - [metric.log]: this script's log (appended).
-# - [metric/]: scalar_*, cross_corr_*, inst_phase_* and model_stats CSVs,
-#              reference.json (reference used for the metrics).
+# - [metric/]: scalar_*, cross_corr_*, inst_phase_* and model_stats CSVs.
 # - [plots/]: plot images (.png) and pickles for active reload (.pkl).
 #
 # Dependencies:
@@ -80,22 +79,48 @@ METRIC_PLOT_DISPATCH = Metric.PLOT_DISPATCH
 
 # %% VALIDATED CASE (read back what run_validate produced)
 # group names and run labels must match the ones run_validate used to name
-# its CSVs: <safe_name(group)>_<safe_name(run_label)>.csv
+# its CSVs: <safe_name(csv_prefix)>_<safe_name(run_label)>.csv
 
 
 def safe_name(text: str) -> str:
     return re.sub(r"[^\w\-]+", "_", text).strip("_")
 
 
+def synthetic_group(ws: dict) -> str:
+    """Group name of a synthetic wave: synthetic_<wave_type>_Hs<H>_Te<T>,
+    e.g. synthetic_irr_Hs2p0_Te7p0 (for a regular wave Hs/Te are its H/T)."""
+
+    def _f(v):
+        return f"{float(v):.1f}".replace(".", "p")
+
+    return f"synthetic_{ws['wave_type']}_Hs{_f(ws['H'])}_Te{_f(ws['T'])}"
+
+
+def csv_prefix(group: str, synthetic: bool, model_def: dict) -> str:
+    """File name prefix of a simulation CSV: the group name, plus for a
+    synthetic wave the model's PTO gains (_d<damping>_k<stiffness>), as in
+    the CFD case labels; "pto": null (no PTO) gives _d0_k0. A CFD group name
+    already holds the case gains."""
+    if not synthetic:
+        return group
+    pto = model_def["force_terms"]["pto"]
+    d, k = (0, 0) if pto is None else (pto["damping"], pto["stiffness"])
+    return f"{group}_d{int(d)}_k{int(k)}"
+
+
+INTERP_CODE = {"linear": "lin", "cubic": "cub", None: "nul"}
+
+
 def run_label(model_entry: dict, solver_entry: dict) -> str:
-    """'<model> | <method> dt=<dt>' + any interpolation flag set to false
-    (e.g. ' fe=off'), so solvers differing only by interpolation get distinct
-    labels and CSV names."""
-    label = f"{model_entry['name']} | {solver_entry['method']} dt={solver_entry['dt']}"
-    off = sorted(k for k, v in solver_entry.get("interpolation", {}).items() if v is False)
-    if off:
-        label += " " + " ".join(f"{k}=off" for k in off)
-    return label
+    """'<model> | <method> <dt> <interp>', interp = the three interpolation
+    options in the order restoring, excitation, cfd, as lin/cub/nul
+    (e.g. 'lin | RK4 0.05 linlinlin', 'nlfk | RK4 0.1 lincubnul'), so solvers
+    differing only by interpolation get distinct labels and CSV names."""
+    it = solver_entry["interpolation"]
+    code = "".join(INTERP_CODE[it[k]] for k in ("restoring", "excitation", "cfd"))
+    return (
+        f"{model_entry['name']} | {solver_entry['method']} {solver_entry['dt']} {code}"
+    )
 
 
 @dataclass
@@ -165,7 +190,7 @@ def resolve_groups(wave_sources: list) -> list:
             T, H = ws.get("T"), ws.get("H")
             runs.append(
                 {
-                    "group": f"synthetic {ws['wave_type']} T={T} H={H}",
+                    "group": synthetic_group(ws),
                     "reference": None,
                     # needed when a model is used as the metric reference
                     "pto": ws.get("pto"),
@@ -194,12 +219,25 @@ class MetricConfig:
 
 
 def load_config(config_path: Path) -> MetricConfig:
+    """Read and check the metric config: every key required, no unknown key."""
     with open(config_path) as f:
         raw = json.load(f)
+    expected = {"validated_case", "plot_options", "reference"}
+    plots = set(PLOT_DISPATCH) | set(METRIC_PLOT_DISPATCH)
+    for entry, keys, where in (
+        (raw, expected, "metric config"),
+        (raw.get("plot_options", {}), plots, "plot_options"),
+    ):
+        unknown, missing = set(entry) - keys, keys - set(entry)
+        if unknown or missing:
+            raise ValueError(
+                f"{where}: unknown key(s) {sorted(unknown) or 'none'}, missing "
+                f"key(s) {sorted(missing) or 'none'}. Expected: {sorted(keys)}"
+            )
     return MetricConfig(
         validated_case=raw["validated_case"],
-        plot_options=raw.get("plot_options", {}),
-        reference=raw.get("reference", "cfd"),
+        plot_options=raw["plot_options"],
+        reference=raw["reference"],
     )
 
 
@@ -231,11 +269,12 @@ def reference_groups(groups: dict, runs: list, ref_spec, vconfig) -> tuple:
     becomes the reference and is removed from the compared models.
     Returns (metric_groups, reference_label).
     """
-    if ref_spec in (None, "cfd"):
+    if ref_spec == "cfd":
         return groups, "cfd"
-    if not isinstance(ref_spec, dict) or "model" not in ref_spec:
+    if not isinstance(ref_spec, dict) or set(ref_spec) != {"model", "solver"}:
         raise ValueError(
-            'reference must be "cfd" or {"model": "<name>", "solver": "<method> dt=<dt>"}'
+            'reference must be "cfd" or {"model": "<name>", "solver": '
+            '"<method> <dt> <interp>"}'
         )
 
     name = ref_spec["model"]
@@ -243,16 +282,11 @@ def reference_groups(groups: dict, runs: list, ref_spec, vconfig) -> tuple:
     if not entries:
         raise ValueError(f"Reference model '{name}' is not in the validated case")
     labels = [run_label(entries[0], s) for s in vconfig.solvers]
-    if "solver" in ref_spec:
-        ref_label = f"{name} | {ref_spec['solver']}"
-        if ref_label not in labels:
-            raise ValueError(f"Reference '{ref_label}' not found. Available: {labels}")
-    elif len(labels) == 1:
-        ref_label = labels[0]
-    else:
+    ref_label = f"{name} | {ref_spec['solver']}"
+    if ref_label not in labels:
         raise ValueError(
-            f"Several solvers in the validated case -- add \"solver\" to the "
-            f"reference, one of: {[l.split(' | ', 1)[1] for l in labels]}"
+            f"Reference '{ref_label}' not found. Available solvers: "
+            f"{[l.split(' | ', 1)[1] for l in labels]}"
         )
 
     info = {r["group"]: r for r in runs}
@@ -260,7 +294,9 @@ def reference_groups(groups: dict, runs: list, ref_spec, vconfig) -> tuple:
     for group, g in groups.items():
         sr = next((m for m in g["models"] if m.label == ref_label), None)
         if sr is None:
-            log.warning("Reference '%s' not simulated for '%s' -- skipped", ref_label, group)
+            log.warning(
+                "Reference '%s' not simulated for '%s' -- skipped", ref_label, group
+            )
             continue
         cfd = g["reference"]
         if cfd is not None:  # CFD case: PTO and wave parameters from the case
@@ -333,10 +369,16 @@ def load_existing_simruns(data_dir: Path, config: ValidatedCase, runs: list) -> 
     Returns {group: {"reference": DataHandle | None, "models": [SimRun]}}."""
     groups = {}
     for m in config.models:
+        try:
+            model_def, _ = load_model_entry(m["name"])
+        except Exception as e:
+            log.error("Could not load model '%s': %s", m["name"], e)
+            continue
         for run in runs:
+            prefix = csv_prefix(run["group"], run["reference"] is None, model_def)
             for s in config.solvers:
                 label = run_label(m, s)
-                csv = data_dir / f"{safe_name(run['group'])}_{safe_name(label)}.csv"
+                csv = data_dir / f"{safe_name(prefix)}_{safe_name(label)}.csv"
                 if csv.exists():
                     result = SimRun.load(csv, label=label)
                     g = groups.setdefault(
@@ -483,8 +525,11 @@ def main():
     fh = logging.FileHandler(run_dir / "metric.log", mode="a")
     fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logging.getLogger().addHandler(fh)
-    log.info("=== run_metric ===  config='%s'  validated_case='%s'",
-             config_path.name, config.validated_case)
+    log.info(
+        "=== run_metric ===  config='%s'  validated_case='%s'",
+        config_path.name,
+        config.validated_case,
+    )
 
     # existing output handling
     if metric_dir.exists() or plots_dir.exists():
@@ -548,8 +593,6 @@ def main():
         metric_groups, t_warmup=t_warmup, t_causal=t_causal
     )
     Metric.save(metric_results, metric_dir)
-    with open(metric_dir / "reference.json", "w") as f:
-        json.dump({"reference": config.reference, "label": ref_label}, f, indent=2)
 
     # plots — all shown at once after everything is created
     log.info("Generating plots: %s", [k for k, v in config.plot_options.items() if v])

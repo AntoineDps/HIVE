@@ -53,16 +53,6 @@ _DEFAULT_METRICS = [
 ]
 
 
-def _log_table(rows: list, headers: list, width: int = 14):
-    """Log a fixed-width table. rows is a list of lists."""
-    fmt = "  ".join(f"{{:<{width}}}" for _ in headers)
-    sep = "  ".join("-" * width for _ in headers)
-    log.info(fmt.format(*headers))
-    log.info(sep)
-    for row in rows:
-        log.info(fmt.format(*[str(v)[:width] for v in row]))
-
-
 # %% HELPERS
 
 
@@ -75,8 +65,23 @@ def _trim(arr: np.ndarray, t: np.ndarray, t_s: float, t_e: float) -> tuple:
     return arr[mask], t[mask]
 
 
-def _to_ref(arr_sim: np.ndarray, t_sim: np.ndarray, t_ref: np.ndarray) -> np.ndarray:
-    return np.interp(t_ref, t_sim, arr_sim)
+def _common_grid(simrun, ref, t_s: float, t_e: float) -> np.ndarray:
+    """Comparison times: the coarser of the model and reference time grids,
+    within [t_s, t_e] and the span of both. On nested grids (e.g. dt 0.2 vs
+    0.01) the finer run is then sampled exactly, without interpolation error."""
+    t_sim = simrun.dataset["t"].to_numpy()
+    t_ref = ref.dataset["t"].to_numpy()
+    dt_sim = float(np.median(np.diff(t_sim)))
+    dt_ref = float(np.median(np.diff(t_ref)))
+    base = t_sim if dt_sim > dt_ref * (1 + 1e-9) else t_ref
+    lo = max(t_s, t_sim[0], t_ref[0])
+    hi = min(t_e, t_sim[-1], t_ref[-1])
+    return base[(base >= lo - 1e-9) & (base <= hi + 1e-9)]
+
+
+def _on(obj, arr: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Values of a run's column at times t (exact on its own nodes)."""
+    return np.interp(t, obj.dataset["t"].to_numpy(), arr)
 
 
 def _column(dataset: pd.DataFrame, col: str) -> np.ndarray:
@@ -117,21 +122,18 @@ def _inst_phase_array(y_sim: np.ndarray, y_ref: np.ndarray) -> np.ndarray:
 
 
 def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
-    t_full = ref.dataset["t"].to_numpy()
+    """Scalar metrics on the coarser of the model and reference grids."""
+    t_ref = _common_grid(simrun, ref, t_s, t_e)
 
-    def _r(arr):
-        return _trim(arr, t_full, t_s, t_e)
+    x_ref = _on(ref, ref.dataset["x"].to_numpy(), t_ref)
+    xdot_ref = _on(ref, ref.dataset["xdot"].to_numpy(), t_ref)
+    F_ref = _on(ref, _get_f_pto(ref.dataset), t_ref)
+    P_ref = _on(ref, _get_P_abs(ref.dataset), t_ref)
 
-    x_ref, t_ref = _r(ref.dataset["x"].to_numpy())
-    xdot_ref, _ = _r(ref.dataset["xdot"].to_numpy())
-    F_ref, _ = _r(_get_f_pto(ref.dataset))
-    P_ref, _ = _r(_get_P_abs(ref.dataset))
-
-    t_sim = simrun.dataset["t"].to_numpy()
-    x_sim = _to_ref(simrun.dataset["x"].to_numpy(), t_sim, t_ref)
-    xdot_sim = _to_ref(simrun.dataset["xdot"].to_numpy(), t_sim, t_ref)
-    F_sim = _to_ref(_get_f_pto(simrun.dataset), t_sim, t_ref)
-    P_sim = _to_ref(_get_P_abs(simrun.dataset), t_sim, t_ref)
+    x_sim = _on(simrun, simrun.dataset["x"].to_numpy(), t_ref)
+    xdot_sim = _on(simrun, simrun.dataset["xdot"].to_numpy(), t_ref)
+    F_sim = _on(simrun, _get_f_pto(simrun.dataset), t_ref)
+    P_sim = _on(simrun, _get_P_abs(simrun.dataset), t_ref)
 
     m = {}
 
@@ -168,21 +170,9 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     ]:
         m[f"peak_error_{tag}"] = _peak_error(ys, yr)
 
-    # time ratio
-    # computational time ratio: physical_time / wall_clock_time
-    # computed by run_validate and stored in the simrun CSV ("time_ratio" column);
-    # fallback: full reference duration (not clipped) / sim_time
-    phys_s = float(t_full[-1] - t_full[0])
-    if "time_ratio" in simrun.dataset.columns:
-        m["time_ratio"] = float(simrun.dataset["time_ratio"].iloc[0])
-    elif simrun.sim_time and simrun.sim_time > 0:
-        m["time_ratio"] = phys_s / simrun.sim_time
-    else:
-        # sim_time unavailable (e.g. loaded from CSV) — mark as NaN
-        m["time_ratio"] = np.nan
-        log.debug(
-            "time_ratio: sim_time not available for %s", getattr(simrun, "label", "?")
-        )
+    # computational time ratio (physical time / wall-clock time), computed by
+    # run_validate and stored in the simrun CSV
+    m["time_ratio"] = float(_column(simrun.dataset, "time_ratio")[0])
 
     # error distribution
     for tag, ys, yr in [
@@ -374,9 +364,10 @@ class Metric:
                     log.error("Metrics failed [%s / %s]: %s", group, label, e)
                     continue
 
-                t_sim = simrun.dataset["t"].to_numpy()
-                x_sim = _to_ref(simrun.dataset["x"].to_numpy(), t_sim, t_ref)
-                xdot_sim = _to_ref(simrun.dataset["xdot"].to_numpy(), t_sim, t_ref)
+                # cross-correlation and phase curves: on the reference grid,
+                # so all models share one time/lag axis in the CSVs and plots
+                x_sim = _on(simrun, simrun.dataset["x"].to_numpy(), t_ref)
+                xdot_sim = _on(simrun, simrun.dataset["xdot"].to_numpy(), t_ref)
 
                 lag_x, cc_x = _corr_arrays(x_sim, x_ref, t_ref)
                 lag_xd, cc_xd = _corr_arrays(xdot_sim, xdot_ref, t_ref)
@@ -418,37 +409,6 @@ class Metric:
                 "wave_params": wp,
             }
             log.info("Metrics computed: %s  (%d model(s))", group, len(scalars))
-
-        # log summary table of key metrics across all groups
-        if results:
-            all_models = sorted({l for d in results.values() for l in d["scalars"]})
-            key = [
-                "nrmse_range_x",
-                "nrmse_range_P_abs",
-                "rel_error_mean_P_abs",
-                "time_ratio",
-            ]
-            log.info("")
-            log.info("=== METRIC SUMMARY (mean across cases) ===")
-            headers = ["model"] + key
-            rows = []
-            per_m = {m: [] for m in all_models}
-            for data in results.values():
-                for m in all_models:
-                    per_m[m].append(data["scalars"].get(m, {}))
-            for m in all_models:
-                df_m = pd.DataFrame(per_m[m])
-                row = [m[:14]]
-                for k in key:
-                    col = (
-                        df_m[k].dropna()
-                        if k in df_m.columns
-                        else pd.Series(dtype=float)
-                    )
-                    row.append(f"{col.mean():.4f}" if not col.empty else "—")
-                rows.append(row)
-            _log_table(rows, headers)
-            log.info("")
 
         return results
 

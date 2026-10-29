@@ -8,15 +8,19 @@
     "g": 9.81
   },
   "force_terms": {
+    "restoring": null,
     "radiation": "state_space",
+    "fk": null,
+    "diffraction": "linear_conv",
     "pressure_field": {
       "type": "airy_x",
       "n_wave_components": "all"
     },
-    "diffraction": "linear_conv",
+    "drag": null,
     "pto": {
       "stiffness": -430000,
       "damping": 120000
     }
   }
 }
+

@@ -1,11 +1,13 @@
 {
-  "validated_case": "test_5_ncomp",
+  "validated_case": "test_5_mesh",
   "plot_options": {
-    "states": true,
+    "states": false,
     "forces": true,
+    "variable": [],
     "metrics": true
   },
   "reference": {
-    "model": "t_syn_ncomp_all"
+    "model": "nlfk_x_mesh_80",
+    "solver": "RK4 0.05 linlinlin"
   }
 }

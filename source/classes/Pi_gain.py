@@ -196,7 +196,7 @@ def _load_synthetic(ws: dict, solver_cfg: dict) -> list:
         T=ws.get("T", 7.0),
         H=ws.get("H", 2.0),
         t_end=ws.get("duration", 120.0),
-        dt=solver_cfg.get("dt", 0.05),
+        dt=solver_cfg["dt"],
         gamma=ws.get("gamma", 3.3),
         dw=ws.get("dw", Wave.DEFAULT_DW),
         w_end=ws.get("w_end", Wave.DEFAULT_W_END),

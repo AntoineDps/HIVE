@@ -21,17 +21,38 @@
       "method": "RK4",
       "dt": 0.05,
       "interpolation": {
-        "eta_hs": true,
-        "fe": true
+        "restoring": null,
+        "excitation": null,
+        "cfd": null
       }
     },
     {
       "method": "RK4",
       "dt": 0.05,
       "interpolation": {
-        "eta_hs": false,
-        "fe": false
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
       }
+    },
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "cubic",
+        "excitation": "cubic",
+        "cfd": "cubic"
+      }
+    }
+  ],
+  "eta_inputs": [
+    {
+      "type": "true"
+    }
+  ],
+  "simulation": [
+    {
+      "type": "closed_loop"
     }
   ]
 }

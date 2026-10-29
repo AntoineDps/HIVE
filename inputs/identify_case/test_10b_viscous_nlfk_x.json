@@ -1,0 +1,30 @@
+{
+  "scheme": "viscous_drag",
+  "waves_train": [
+    "test_0_handle_case"
+  ],
+  "base_model": "nlfk_x",
+  "scheme_params": {
+    "type": [
+      "response"
+    ],
+    "search": [
+      "opt"
+    ],
+    "base_force": "fhyd_lin",
+    "c_v_min": 0,
+    "c_v_max": 150000,
+    "n_points": 10,
+    "objective": "rmse_x"
+  },
+  "solver": {
+    "method": "RK4",
+    "dt": 0.05,
+    "interpolation": {
+      "restoring": "linear",
+      "excitation": "linear",
+      "cfd": "linear"
+    }
+  },
+  "plot_options": {}
+}

@@ -3,6 +3,8 @@
   "plot_options": {
     "states": true,
     "forces": true,
+    "variable": [],
     "metrics": true
-  }
+  },
+  "reference": "cfd"
 }

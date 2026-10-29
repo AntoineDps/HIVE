@@ -1,0 +1,49 @@
+{
+  "models": [
+    {
+      "name": "lin"
+    },
+    {
+      "name": "nlr_eta_z0"
+    },
+    {
+      "name": "nlfk_x"
+    },
+    {
+      "name": "test_9_viscous_lin"
+    },
+    {
+      "name": "test_10a_viscous_nlr"
+    },
+    {
+      "name": "test_10b_viscous_nlfk_x"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "cfd_case",
+      "case_name": "test_0_handle_case"
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    }
+  ],
+  "eta_inputs": [
+    {
+      "type": "true"
+    }
+  ],
+  "simulation": [
+    {
+      "type": "closed_loop"
+    }
+  ]
+}

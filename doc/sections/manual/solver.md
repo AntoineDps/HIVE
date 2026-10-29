@@ -39,3 +39,10 @@ All other terms depend only on the state, or evaluate the wave components analyt
 ## Notes
 
 **dt mismatch** — if a solver `dt` differs from the CFD reference `dt` by more than 1 %, the script warns and asks to continue. Metrics are still computed via resampling, but accuracy may be reduced.
+
+IRF and dt: fe_conv interpolates the IRF onto the η time step and convolves once, before the simulation. The result is a series on the wave grid. The old version could return one sample too many, which caused the test 4 error and a hidden one-step shift; that’s fixed.
+During the simulation: at every RK sub-step, the solver reads the series and the measured η at the exact time, using linear or cubic interpolation, or the start-of-step value with null. _x terms evaluate the wave components exactly, so they need no interpolation. The radiation state space is integrated by the solver itself.
+Synthetic waves: there’s no wave dt any more. The wave is generated once and sampled on each solver’s grid, so every solver sees the same wave.
+Interpolation order: linear limits RK4 to second order, because the middle stages read the inputs between samples. Cubic gets fourth order back.
+Output: every CSV column is on the solver grid. Plots show each run on its own grid. The metrics compare on the coarser of the model and reference grids, so there’s no interpolation error on nested grids. The cross-correlation and phase curves stay on the reference grid.
+Flat-surface nonlinear FK: the pressure is always recomputed at every sub-step. The interpolation setting only affects the measured η used for the wet panels and Wheeler stretching.

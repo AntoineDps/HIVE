@@ -1,0 +1,40 @@
+{
+  "models": [
+    {
+      "name": "lin"
+    },
+    {
+      "name": "nlr_eta_z0"
+    },
+    {
+      "name": "nlfk_x"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "cfd_case",
+      "case_name": "test_1_handle_mcase"
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    }
+  ],
+  "eta_inputs": [
+    {
+      "type": "true"
+    }
+  ],
+  "simulation": [
+    {
+      "type": "closed_loop"
+    }
+  ]
+}

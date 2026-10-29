@@ -1,0 +1,25 @@
+{
+  "name": "cfd_hydro_replay",
+  "description": "CFD fluid + weight (ftot), model PTO",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": {
+      "type": "cfd",
+      "force": "ftot"
+    },
+    "radiation": null,
+    "fk": null,
+    "diffraction": null,
+    "pressure_field": null,
+    "drag": null,
+    "pto": {
+      "stiffness": "cfd",
+      "damping": "cfd"
+    }
+  }
+}

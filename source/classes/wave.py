@@ -6,7 +6,14 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from source.function.sea_state_utils import param2S, eta2S, S2eta, waveJ
+from source.function.sea_state_utils import (
+    param2S,
+    eta2S,
+    S2eta,
+    waveJ,
+    wavenumber,
+    wave_length,
+)
 from source.function.error_utils import metricError
 # from source.function.waveJ import waveJ
 # from source.function.eta2S import eta2S
@@ -24,7 +31,7 @@ from source.function.error_utils import metricError
 #                     irr    -- components of the generated spectrum
 #                     reg    -- one component
 #                     import -- FFT of a recorded eta (e.g. a CFD case)
-#                   Convention (absolute time t, deep water k = w^2/g):
+#                   Convention (absolute time t, k from w^2 = g k tanh(k h)):
 #                     eta(t) = sum_i A_i * cos(w_i * t + phi_i)
 #                   All components inside the energetic band are kept: the
 #                   contiguous band [w_lo, w_hi] holding energy_fraction of
@@ -76,6 +83,7 @@ class Wave:
         eta=None,
         t=None,
         energy_fraction=DEFAULT_ENERGY_FRACTION,
+        water_depth="deep",
     ):
         """
         Constructor for Wave class
@@ -90,6 +98,9 @@ class Wave:
         self.dw = dw
         self.w = np.arange(dw, w_end, dw)
         self.energy_fraction = energy_fraction
+        # water depth [m] or "deep": wavenumbers of the components (dispersion
+        # relation) and energy flux
+        self.water_depth = water_depth
         T_input = T  # regular-wave component uses the requested period
 
         if self.type == "irr":
@@ -125,7 +136,7 @@ class Wave:
             self.t, self.eta, self.phi, self.A = S2eta(self.w, self.S, self.t, freq="w")
 
             # energy flux
-            self.J = waveJ(self.T, self.H, self.type)
+            self.J = waveJ(self.T, self.H, self.type, water_depth=water_depth)
 
             # components: same frequencies as the spectrum, convention checked
             comp = self._components_from_spectral(self.A, self.w, self.phi)
@@ -144,12 +155,17 @@ class Wave:
             # defined by them (a spectral estimate would give Hs = sqrt(2)*H)
 
             # energy flux
-            self.J = waveJ(self.T, self.H, self.type)
+            self.J = waveJ(self.T, self.H, self.type, water_depth=water_depth)
 
             # component: H/2 * sin(w t) = H/2 * cos(w t - pi/2)
             w_reg = 2 * np.pi / T_input
             comp = pd.DataFrame(
-                {"A": [H / 2], "w": [w_reg], "k": [w_reg**2 / G], "phi": [-np.pi / 2]}
+                {
+                    "A": [H / 2],
+                    "w": [w_reg],
+                    "k": [float(wavenumber(w_reg, water_depth))],
+                    "phi": [-np.pi / 2],
+                }
             )
 
         elif self.type == "import":
@@ -159,7 +175,7 @@ class Wave:
             self.t = np.asarray(t, dtype=float)
             self.dt = self.t[1] - self.t[0]
             self.eta = np.asarray(eta, dtype=float)
-            comp = self.decompose(self.t, self.eta)
+            comp = self.decompose(self.t, self.eta, water_depth)
 
         else:
             raise ValueError("Wave type not recognized. Use 'irr', 'reg' or 'import'.")
@@ -175,7 +191,7 @@ class Wave:
     # %% DECOMPOSITION
 
     @staticmethod
-    def decompose(t, eta) -> pd.DataFrame:
+    def decompose(t, eta, water_depth="deep") -> pd.DataFrame:
         """
         FFT decomposition of a uniformly sampled elevation into components
         (A, w, k, phi) in the absolute-time convention
@@ -200,7 +216,12 @@ class Wave:
 
         keep = w > 0  # every FFT bin; the energy band selects the kept ones
         return pd.DataFrame(
-            {"A": A[keep], "w": w[keep], "k": w[keep] ** 2 / G, "phi": phi[keep]}
+            {
+                "A": A[keep],
+                "w": w[keep],
+                "k": wavenumber(w[keep], water_depth),
+                "phi": phi[keep],
+            }
         )
 
     def _components_from_spectral(self, A, w, phi) -> pd.DataFrame:
@@ -222,7 +243,12 @@ class Wave:
                 "-- the S2eta convention eta = sum A cos(w t - phi) may have changed."
             )
         comp = pd.DataFrame(
-            {"A": A, "w": w, "k": w**2 / G, "phi": np.angle(np.exp(1j * phi_c))}
+            {
+                "A": A,
+                "w": w,
+                "k": wavenumber(w, self.water_depth),
+                "phi": np.angle(np.exp(1j * phi_c)),
+            }
         )
         return comp
 
@@ -319,8 +345,14 @@ class Wave:
             "n_components": int(len(self.comp)),
             "eta_rec_nrmse_true": self.reconstruction_nrmse(),
             "phase_convention": "eta(t) = sum A cos(w t + phi), absolute time",
-            "dispersion": "deep water, k = w^2 / g",
+            "dispersion": "w^2 = g k tanh(k h)",
+            "water_depth": self.water_depth,
+            "J": _num(getattr(self, "J", None)),
         }
+        if self.type in ("irr", "reg"):
+            L, kind = wave_length(float(self.T), self.water_depth)
+            params["depth_type"] = kind
+            params["wave_length"] = L
         with open(path / f"{name}_wave_param.json", "w") as f:
             json.dump(params, f, indent=2)
 

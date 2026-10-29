@@ -1,4 +1,0 @@
-2026-10-13 18:35:58,820 INFO === run_identify ===
-2026-10-13 18:35:58,820 INFO scheme='viscous_drag'  base='linear_sphere_r5'  output='example_identify'
-2026-10-13 18:35:58,931 INFO Loaded 2 case(s) from 'example_cases'
-2026-10-13 18:35:58,932 INFO DDFeed ready: 2 case(s) loaded

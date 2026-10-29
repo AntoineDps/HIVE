@@ -5,6 +5,7 @@ from scipy.interpolate import interp1d
 
 from source.function.fe_conv import fe_conv
 from source.classes.Wave import Wave
+from source.function.sea_state_utils import wavenumber
 
 """
 # -------------------------------------------------------------------------
@@ -68,6 +69,9 @@ from source.classes.Wave import Wave
 
 log = logging.getLogger(__name__)
 
+# model types (model.json "type"); data-based types will be added later
+MODEL_TYPES = ("physics",)
+
 # force_terms keys (anything else is an error)
 FORCE_TERM_KEYS = (
     "restoring",
@@ -79,9 +83,14 @@ FORCE_TERM_KEYS = (
     "pto",
 )
 
-# solver.interpolation keys (anything else is an error)
-# (absent key -> true: input interpolated at each RK sub-stage time)
-INTERPOLATION_KEYS = ("eta_hs", "fe", "cfd")
+# solver.interpolation: all keys required, each "linear" | "cubic" (input
+# interpolated at each RK sub-stage time) or null (frozen at the step start)
+#   restoring  : measured eta of restoring nonlinear_eta, nonlinear_eta_z0
+#   excitation : fk linear_conv / diffraction linear_conv series; measured eta
+#                (wetted panels + Wheeler) of fk nonlinear and pressure_field airy
+#   cfd        : prescribed CFD columns
+INTERPOLATION_KEYS = ("restoring", "excitation", "cfd")
+INTERPOLATION_KINDS = ("linear", "cubic", None)
 
 # term types using the panel mesh + wave components, per category
 PANEL_TYPES = {
@@ -260,15 +269,16 @@ class ExcitationLinearConv(ForceTerm):
     when computing metrics to exclude this startup transient.
     """
 
-    def __init__(self, fe_series, t_series, interpolate=True, name="fe_lin"):
+    def __init__(self, fe_series, t_series, interp="linear", name="fe_lin"):
+        # interp: "linear" | "cubic" (at each RK sub-stage) | None (frozen per step)
         self._interp = interp1d(
             t_series,
             fe_series,
-            kind="linear",
+            kind=interp or "linear",
             bounds_error=False,
             fill_value=(fe_series[0], fe_series[-1]),
         )
-        self.interpolate = interpolate
+        self.interpolate = interp is not None
         self.name = name
         self._frozen = 0.0
 
@@ -294,8 +304,13 @@ class PanelPressure(ForceTerm):
     Static part (column static_name, incl. -m*g):
       static="z0" (A): p = -rho*g*z
       static="eta"(B): p = rho*g*(eta - z)
-    Dynamic part (column dynamic_name), n_max largest components, Wheeler:
-      p = rho*g * sum A exp(k (z - eta)) cos(w t [- k x_c] + phi)
+    Dynamic part (column dynamic_name), n_max largest components, linear
+    (Airy) pressure profile with Wheeler stretching, any water depth h:
+      p = rho*g * sum A f_k(z_s) cos(w t [- k x_c] + phi)
+      f_k(z_s) = cosh(k (z_s + h)) / cosh(k h),  z_s = h (z - eta) / (h + eta)
+               (written overflow-free; deep water: f_k = exp(k (z - eta)))
+    k of every component from the dispersion relation w^2 = g k tanh(k h)
+    with water_depth (h in m, or "deep"), whatever k the components carry.
     The phase uses the exact sub-stage time; for surface="flat" the
     interpolate flag only freezes the measured eta (mask + Wheeler).
 
@@ -317,7 +332,8 @@ class PanelPressure(ForceTerm):
         n_max=None,
         eta_t=None,
         eta_values=None,
-        interpolate=True,
+        water_depth="deep",
+        interp="linear",
         static_name=None,
         dynamic_name=None,
     ):
@@ -336,19 +352,23 @@ class PanelPressure(ForceTerm):
         )
         self.rho, self.g, self.m = rho, g, m
         self.surface, self.static, self.dynamic = surface, static, dynamic
-        self.interpolate = interpolate
+        # interp (flat surface, measured eta): "linear" | "cubic" | None (frozen)
+        self.interpolate = interp is not None
         self._frozen_eta = 0.0
+
+        # water depth: wavenumbers recomputed from w (dispersion relation)
+        self.h = None if water_depth == "deep" else float(water_depth)
 
         def _arrays(comps):
             a = np.asarray(comps, dtype=float).reshape(-1, 4)
-            return a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+            return a[:, 0], a[:, 1], wavenumber(a[:, 1], water_depth, g), a[:, 3]
 
         # free surface
         if surface == "flat":
             self._eta_interp = interp1d(
                 eta_t,
                 eta_values,
-                kind="linear",
+                kind=interp or "linear",
                 bounds_error=False,
                 fill_value=(float(eta_values[0]), float(eta_values[-1])),
             )
@@ -365,6 +385,8 @@ class PanelPressure(ForceTerm):
             comps = Wave.largest(wave_components, n_max)
             self.n_components = len(comps)
             self._A_d, self._w_d, self._k_d, self._phi_d = _arrays(comps)
+            if self.h is not None:
+                self._e2kh = np.exp(-2 * self._k_d * self.h)
             if surface == "x":
                 self._C_d = np.exp(-1j * np.outer(self.xc, self._k_d))
 
@@ -404,7 +426,7 @@ class PanelPressure(ForceTerm):
         if self.dynamic:
             F = 0.0
             if z_w.size:
-                E = np.exp(np.outer(z_w - eta_w, self._k_d))  # Wheeler decay
+                E = self._profile(z_w, eta_w)  # Wheeler-stretched depth decay
                 if self.surface == "flat":
                     p = rg * (E @ (self._A_d * np.cos(self._w_d * t + self._phi_d)))
                 else:
@@ -414,6 +436,17 @@ class PanelPressure(ForceTerm):
             parts[self.dynamic_name] = F
 
         return parts
+
+    def _profile(self, z, eta):
+        """Depth decay f_k at the wetted panels (n_panels, n_components)."""
+        if self.h is None:  # deep water
+            return np.exp(np.outer(z - eta, self._k_d))
+        zs = self.h * (z - eta) / (self.h + eta)  # Wheeler stretching, z_s in [-h, 0]
+        # cosh(k (zs + h)) / cosh(k h), overflow-free
+        return (
+            np.exp(np.outer(zs, self._k_d))
+            + np.exp(-np.outer(zs + 2 * self.h, self._k_d))
+        ) / (1 + self._e2kh)
 
     def compute(self, t, X, interpolate=None):
         return float(sum(self.compute_parts(t, X, interpolate).values()))
@@ -426,15 +459,16 @@ class CFDForce(ForceTerm):
     with interpolate=False).
     """
 
-    def __init__(self, t_series, f_series, interpolate=True, name="cfd"):
+    def __init__(self, t_series, f_series, interp="linear", name="cfd"):
+        # interp: "linear" | "cubic" (at each RK sub-stage) | None (frozen per step)
         self._interp = interp1d(
             t_series,
             f_series,
-            kind="linear",
+            kind=interp or "linear",
             bounds_error=False,
             fill_value=(float(f_series[0]), float(f_series[-1])),
         )
-        self.interpolate = interpolate
+        self.interpolate = interp is not None
         self.name = name
         self._frozen = 0.0
 
@@ -589,11 +623,18 @@ class Model:
         of the wave case, needed by the "cfd" options (None for synthetic).
         """
         interpolation = interpolation or {}
-        unknown_interp = set(interpolation) - set(INTERPOLATION_KEYS)
-        if unknown_interp:
+        if set(interpolation) != set(INTERPOLATION_KEYS) or not all(
+            v in INTERPOLATION_KINDS for v in interpolation.values()
+        ):
             raise ValueError(
-                f"Unknown solver.interpolation key(s) {sorted(unknown_interp)}. "
-                f"Available: {', '.join(INTERPOLATION_KEYS)}"
+                f"solver.interpolation must give exactly the keys "
+                f'{list(INTERPOLATION_KEYS)}, each "linear", "cubic" or null; '
+                f"got {interpolation}"
+            )
+        model_type = model_def.get("type")
+        if model_type not in MODEL_TYPES:
+            raise ValueError(
+                f"model.json 'type' must be one of {list(MODEL_TYPES)}, got {model_type!r}"
             )
         body = model_def["body"]
         r = hydro_sphere.r
@@ -605,10 +646,13 @@ class Model:
 
         ft = model_def["force_terms"]
         unknown_keys = set(ft) - set(FORCE_TERM_KEYS)
-        if unknown_keys:
+        missing_keys = set(FORCE_TERM_KEYS) - set(ft)
+        if unknown_keys or missing_keys:
             raise ValueError(
-                f"Unknown force_terms key(s) {sorted(unknown_keys)}. "
-                f"Available: {', '.join(FORCE_TERM_KEYS)}"
+                f"force_terms must give every key ({', '.join(FORCE_TERM_KEYS)}), "
+                "null for no term. "
+                f"Unknown: {sorted(unknown_keys) or 'none'}; "
+                f"missing: {sorted(missing_keys) or 'none'}"
             )
         forces = []
         ma_inf = 0.0
@@ -622,6 +666,11 @@ class Model:
         pf_type, pf_p = term_spec(ft.get("pressure_field"))
 
         if _uses_panels(ft):
+            if not hasattr(hydro_sphere, "water_depth"):
+                raise RuntimeError(
+                    "HydroSphere has no water_depth -- regenerate the pkl with "
+                    "run_makeHydroSphere (water_depth input)."
+                )
             if getattr(hydro_sphere, "panels", None) is None:
                 raise RuntimeError(
                     "Panel force terms need a mesh -- call hydro_sphere.make_mesh() "
@@ -665,14 +714,19 @@ class Model:
                 n_max=n_max,
                 eta_t=eta_t,
                 eta_values=eta_values,
-                interpolate=interpolation.get(interp_key, True) if interp_key else True,
+                water_depth=hydro_sphere.water_depth,
+                interp=interpolation[interp_key] if interp_key else "linear",
                 static_name=sname,
                 dynamic_name=dname,
             )
 
-        def _eta_measured():
+        def _eta_measured(kind):
             return interp1d(
-                eta_t, eta_values, kind="linear", bounds_error=False, fill_value=0.0
+                eta_t,
+                eta_values,
+                kind=kind or "linear",
+                bounds_error=False,
+                fill_value=0.0,
             )
 
         def _tag(start, role):
@@ -700,7 +754,7 @@ class Model:
             return CFDForce(
                 reference.dataset["t"].to_numpy(),
                 reference.dataset[col].to_numpy(),
-                interpolate=interpolation.get("cfd", True),
+                interp=interpolation["cfd"],
                 name=f"cfd_{col}",
             )
 
@@ -719,8 +773,8 @@ class Model:
                     rho,
                     g,
                     m,
-                    eta=_eta_measured(),
-                    interpolate=interpolation.get("eta_hs", True),
+                    eta=_eta_measured(interpolation["restoring"]),
+                    interpolate=interpolation["restoring"] is not None,
                     reference="eta" if rest_type == "nonlinear_eta" else "z0",
                     name={
                         "nonlinear_eta": "fhs_nl_eta",
@@ -769,22 +823,21 @@ class Model:
 
         def _conv(irf, interp_key, name):
             """Linear convolution of the measured eta with a BEM IRF."""
-            series = fe_conv(eta_values, irf, eta_t, hydro_sphere.t_irf, resample="irf")
+            series = fe_conv(eta_values, irf, eta_t, hydro_sphere.t_irf)
             return ExcitationLinearConv(
-                series,
-                eta_t,
-                interpolate=interpolation.get(interp_key, True),
-                name=name,
+                series, eta_t, interp=interpolation[interp_key], name=name
             )
 
-        # Froude-Krylov (dynamic incident-wave pressure; interpolation key "fe")
+        # Froude-Krylov (dynamic incident-wave pressure; interpolation key "excitation")
         i0 = len(forces)
         if fk_type is None:
             pass
         elif fk_type == "linear_conv":
-            forces.append(_conv(hydro_sphere.fk_irf, "fe", "f_fk_lin"))
+            forces.append(_conv(hydro_sphere.fk_irf, "excitation", "f_fk_lin"))
         elif fk_type == "nonlinear":
-            forces.append(_panel("flat", None, True, fk_p, "fe", None, "f_fk_nl"))
+            forces.append(
+                _panel("flat", None, True, fk_p, "excitation", None, "f_fk_nl")
+            )
         elif fk_type == "nonlinear_x":
             forces.append(_panel("x", None, True, fk_p, None, None, "f_fk_nl_x"))
         elif fk_type == "cfd":
@@ -795,11 +848,11 @@ class Model:
                 "nonlinear_x, cfd"
             )
 
-        # diffraction (linear; interpolation key "fe")
+        # diffraction (linear; interpolation key "excitation")
         if diff_type is None:
             pass
         elif diff_type == "linear_conv":
-            forces.append(_conv(hydro_sphere.diff_irf, "fe", "fd_lin"))
+            forces.append(_conv(hydro_sphere.diff_irf, "excitation", "fd_lin"))
         elif diff_type == "cfd":
             forces.append(_cfd(diff_p, "diffraction cfd"))
         else:
@@ -814,7 +867,9 @@ class Model:
             pass
         elif pf_type == "airy":
             forces.append(
-                _panel("flat", "z0", True, pf_p, "fe", "fhs_nl_eta_z0", "f_fk_nl")
+                _panel(
+                    "flat", "z0", True, pf_p, "excitation", "fhs_nl_eta_z0", "f_fk_nl"
+                )
             )
         elif pf_type == "airy_x":
             forces.append(
@@ -926,17 +981,14 @@ class Model:
         if term_spec(ft.get("radiation"))[0] == "state_space":
             t_warmup = max(t_warmup, 30.0)
 
-        # wave excitation: IRF margins for the convolutions (fk, diffraction);
-        # kept for the nonlinear FK / pressure-field terms as well (no IRF
-        # there, but the same validation window as the linear models)
+        # IRF convolutions (fk / diffraction linear_conv): eta is unknown before
+        # and after the record, so the first t_irf[-1] s and the last
+        # |t_irf[0]| s of the convolved force are not valid. Terms without an
+        # IRF (nonlinear FK, pressure_field) need no margin; run_validate
+        # takes the largest margins across the models of a run anyway.
         fk_type = term_spec(ft.get("fk"))[0]
         diff_type = term_spec(ft.get("diffraction"))[0]
-        pf_type = term_spec(ft.get("pressure_field"))[0]
-        if (
-            fk_type in ("linear_conv", "nonlinear", "nonlinear_x")
-            or diff_type == "linear_conv"
-            or pf_type
-        ):
+        if fk_type == "linear_conv" or diff_type == "linear_conv":
             t_irf = hydro_sphere.t_irf
             # positive side: causal warmup
             t_warmup = max(t_warmup, float(t_irf[-1]))
