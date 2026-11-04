@@ -16,7 +16,7 @@
       "name": "test_10a_viscous_nlr"
     },
     {
-      "name": "test_10b_viscous_nlfk_x"
+      "name": "test_10b_viscous_nlfk"
     }
   ],
   "wave_sources": [

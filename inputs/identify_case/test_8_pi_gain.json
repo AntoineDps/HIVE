@@ -3,11 +3,11 @@
   "waves_train": [
     {
       "type": "synthetic",
-      "type_wave": "reg",
+      "wave_type": "reg",
       "T": 6.5,
       "H": 2.0,
-      "duration": 150,
       "gamma": null,
+      "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
       "wave_energy_fraction": 0.999

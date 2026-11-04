@@ -8,7 +8,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from source.config import INPUT_DIR, MODEL_DIR
+from source.config import INPUT_DIR, OUT_DIR
 from source.classes.Objective import Objective
 from source.classes.DDFeed import DDFeed
 from source.classes.Optimizer import Optimizer
@@ -38,11 +38,15 @@ SCHEME_MODULES = {
 #
 # Inputs:  [inputs/identify_case/<name>.json]
 #            The config filename (without extension) becomes the output
-#            folder name under models/. No output_name field needed.
-#            e.g. inputs/identify_case/linear_viscous_sphere_r5_v1.json
-#                 → models/linear_viscous_sphere_r5_v1/
+#            folder name. No output_name field needed.
+#            e.g. inputs/identify_case/test_9_viscous_lin.json
+#                 → out/identified_case/test_9_viscous_lin/
 #
-# Outputs: models/<config_stem>/
+# Outputs (out/identified_case/<config_stem>/):
+# - [model.json]: identified model (viscous drag). To use it in run_validate
+#   or as a base_model, copy it to models/<name>/model.json
+# - [<config_stem>.json]: copy of the config, [run.log]: this run's log
+# - [identification/result.json, data/, plots/]: identification results
 # -------------------------------------------------------------------------
 """
 
@@ -82,7 +86,7 @@ def parse_args():
         "--case",
         type=Path,
         default="linear_sphere_viscous.json",
-        help="Filename inside inputs/identify_case/ — stem becomes output folder name",
+        help="Filename inside inputs/identify_case/ — stem becomes the folder name in out/identified_case/",
     )
     return p.parse_args()
 
@@ -114,14 +118,14 @@ def main():
         return
 
     scheme_module = SCHEME_MODULES[config.scheme]
-    model_dir = MODEL_DIR / output_name
-    id_dir = model_dir / "identification"
+    out_dir = OUT_DIR / "identified_case" / output_name
+    id_dir = out_dir / "identification"
     plots_dir = id_dir / "plots"
 
     # set up log file BEFORE option menu so every path is captured
-    is_new = not model_dir.exists()
-    model_dir.mkdir(parents=True, exist_ok=True)
-    log_path = model_dir / "run.log"
+    is_new = not out_dir.exists()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log_path = out_dir / "run.log"
     # clear any FileHandlers left over from a previous run in the same session
     _root = logging.getLogger()
     for _h in _root.handlers[:]:
@@ -141,7 +145,7 @@ def main():
 
     if not is_new:
         answer = input(
-            f"Model folder '{model_dir.name}' already exists.\n"
+            f"Output folder '{out_dir.name}' already exists.\n"
             "  [1] erase and redo\n"
             "  [2] stop\n"
             "  [3] load saved figures\n"
@@ -157,8 +161,8 @@ def main():
 
             for attempt in range(5):
                 try:
-                    shutil.rmtree(model_dir)
-                    model_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.rmtree(out_dir)
+                    out_dir.mkdir(parents=True, exist_ok=True)
                     break
                 except PermissionError as e:
                     if attempt < 4:
@@ -187,14 +191,14 @@ def main():
             return
         elif answer == "4":
             output_name = f"{output_name}_{date.today().strftime('%Y%m%d')}"
-            model_dir = MODEL_DIR / output_name
-            id_dir = model_dir / "identification"
+            out_dir = OUT_DIR / "identified_case" / output_name
+            id_dir = out_dir / "identification"
             plots_dir = id_dir / "plots"
-            model_dir.mkdir(parents=True, exist_ok=True)
+            out_dir.mkdir(parents=True, exist_ok=True)
             # re-setup log in the new folder
             _fh.close()
             logging.getLogger().removeHandler(_fh)
-            log_path = model_dir / "run.log"
+            log_path = out_dir / "run.log"
             _fh = logging.FileHandler(log_path, mode="w")
             _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
             logging.getLogger().addHandler(_fh)
@@ -210,17 +214,18 @@ def main():
             log.info("Stopped.")
             return
 
-    shutil.copy2(config_path, model_dir / config_path.name)
+    shutil.copy2(config_path, out_dir / config_path.name)
 
+    opt = Optimizer(scheme_module, config.base_model, config.solver)
+    log.info("Optimizer ready: base_model='%s'", config.base_model)
     feed = DDFeed(
         scheme_module,
         config.waves_train,
         config.scheme_params,
         solver_cfg=config.solver,
+        water_depth=opt.hydro_sphere.water_depth,
     )
     log.info("DDFeed ready: %d case(s) loaded", len(feed.data))
-    opt = Optimizer(scheme_module, config.base_model, config.solver)
-    log.info("Optimizer ready: base_model='%s'", config.base_model)
 
     log.info(
         "Starting identification: scheme='%s'  output='%s'", config.scheme, output_name
@@ -238,7 +243,7 @@ def main():
         result["t_causal"] = t_causal
 
     log.info("Saving results...")
-    opt.save(result, output_name)
+    opt.save(result, out_dir)
     opt.save_result(result, id_dir)
     opt.save_data(result, simruns_by_method, grids_by_method, feed, id_dir)
     log.info("Data saved to %s/data/", output_name)

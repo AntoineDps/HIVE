@@ -1,0 +1,29 @@
+{
+  "name": "test_10a_viscous_nlr",
+  "description": "Nonlinear static under eta(t) with ref z=0 (analytic)",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": "nonlinear_eta_z0",
+    "radiation": "state_space",
+    "fk": "linear_conv",
+    "diffraction": "linear_conv",
+    "pressure_field": null,
+    "drag": "viscous",
+    "pto": {
+      "stiffness": "cfd",
+      "damping": "cfd"
+    }
+  },
+  "identified": {
+    "c_v": 5.29043101152372e-06,
+    "method": "response_opt",
+    "metric": "rmse_x",
+    "metric_value": 0.6116271500900642,
+    "identified_from": "C:\\Users\\antdu953\\OneDrive - Uppsala universitet (1)\\wec_modeling_benchmark\\code\\out\\identified_case\\test_10a_viscous_nlr"
+  }
+}

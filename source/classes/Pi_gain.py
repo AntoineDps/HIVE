@@ -11,19 +11,14 @@ from joblib import Parallel, delayed
 from scipy.optimize import minimize
 from tqdm import tqdm
 
-from source.config import DATA_DIR, MODEL_DIR
+from source.config import DATA_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Model import Model
 from source.classes.Objective import Objective, OBJECTIVES
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun, get_solver
 
-try:
-    from source.classes.Wave import Wave
-
-    _WAVE_AVAILABLE = True
-except ImportError:
-    _WAVE_AVAILABLE = False
+from source.classes.Wave import Wave
 
 """
 # -------------------------------------------------------------------------
@@ -188,42 +183,62 @@ def _load_cfd_case(case_name: str) -> list:
     return cases
 
 
-def _load_synthetic(ws: dict, solver_cfg: dict) -> list:
-    if not _WAVE_AVAILABLE:
-        raise ImportError("Wave class not available.")
+SYNTHETIC_KEYS = {
+    "type",
+    "wave_type",
+    "T",
+    "H",
+    "gamma",
+    "duration",
+    "dw",
+    "w_end",
+    "wave_energy_fraction",
+}
+
+
+def _load_synthetic(ws: dict, solver_cfg: dict, water_depth) -> list:
+    """Synthetic wave on the solver grid. Same keys as run_validate; the water
+    depth is the BEM depth of the base model (HydroSphere), not an input."""
+    missing, unknown = SYNTHETIC_KEYS - set(ws), set(ws) - SYNTHETIC_KEYS
+    if missing or unknown:
+        raise ValueError(
+            f"waves_train synthetic entry: missing keys {sorted(missing)}, "
+            f"unknown keys {sorted(unknown)}. Required: {sorted(SYNTHETIC_KEYS)}"
+        )
     wave = Wave(
-        type=ws.get("type_wave", "reg"),
-        T=ws.get("T", 7.0),
-        H=ws.get("H", 2.0),
-        t_end=ws.get("duration", 120.0),
+        type=ws["wave_type"],
+        T=ws["T"],
+        H=ws["H"],
+        t_end=ws["duration"],
         dt=solver_cfg["dt"],
-        gamma=ws.get("gamma", 3.3),
-        dw=ws.get("dw", Wave.DEFAULT_DW),
-        w_end=ws.get("w_end", Wave.DEFAULT_W_END),
-        energy_fraction=ws.get("wave_energy_fraction", Wave.DEFAULT_ENERGY_FRACTION),
+        gamma=ws["gamma"],
+        dw=ws["dw"],
+        w_end=ws["w_end"],
+        energy_fraction=ws["wave_energy_fraction"],
+        water_depth=water_depth,
     )
     return [
         {
-            "label": f"synthetic T={ws.get('T')} H={ws.get('H')}",
+            "label": f"synthetic T={ws['T']} H={ws['H']}",
             "eta_t": wave.t,
             "eta_values": np.asarray(wave.eta, dtype=float),
-            "Te": ws.get("T"),
-            "Hs": ws.get("H"),
-            "J": None,
+            "Te": ws["T"],
+            "Hs": ws["H"],
+            "J": wave.J,
             "wave_components": wave.component_tuples(),
             "wave": wave,  # saved by save_data
         }
     ]
 
 
-def _load_wave_sources(waves_train: list, solver_cfg: dict) -> list:
+def _load_wave_sources(waves_train: list, solver_cfg: dict, water_depth) -> list:
     cases = []
     for ws in waves_train:
         src_type = ws.get("type", "cfd_case")
         if src_type == "cfd_case":
             loaded = _load_cfd_case(ws["case_name"])
         elif src_type == "synthetic":
-            loaded = _load_synthetic(ws, solver_cfg)
+            loaded = _load_synthetic(ws, solver_cfg, water_depth)
         else:
             raise ValueError(f"Unknown wave source type: '{src_type}'")
         cases.extend(loaded)
@@ -273,7 +288,7 @@ def _run_sim_pto(
 
 def prep(feed):
     feed.cases = _load_wave_sources(
-        feed.params["waves_train"], feed.params.get("solver", {})
+        feed.params["waves_train"], feed.params["solver"], feed.water_depth
     )
     feed.data = feed.cases  # align with generic dispatch in Optimizer.run_plots
 
@@ -475,9 +490,8 @@ def run(opt, feed, config):
 # %% OPTIMIZER — SAVE
 
 
-def save(opt, result, output_name):
+def save(opt, result, out_dir):
     """Create output folder. All results are in result.json — no separate file."""
-    out_dir = MODEL_DIR / output_name
     out_dir.mkdir(parents=True, exist_ok=True)
     log.info("Output folder ready: %s", out_dir)
 

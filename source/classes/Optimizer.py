@@ -154,18 +154,18 @@ class Optimizer:
     def run(self, feed, config):
         return self._mod.run(self, feed, config)
 
-    def save(self, result, output_name):
-        self._mod.save(self, result, output_name)
+    def save(self, result, out_dir):
+        self._mod.save(self, result, out_dir)
 
-    def save_result(self, result, model_dir):
-        model_dir.mkdir(parents=True, exist_ok=True)
-        with open(model_dir / "result.json", "w") as f:
+    def save_result(self, result, id_dir):
+        id_dir.mkdir(parents=True, exist_ok=True)
+        with open(id_dir / "result.json", "w") as f:
             json.dump(result, f, indent=2)
         log.info("Result saved.")
         self._mod.log_result(result)
 
-    def save_data(self, result, simruns_by_method, grids_by_method, feed, model_dir):
-        data_dir = model_dir / "data"
+    def save_data(self, result, simruns_by_method, grids_by_method, feed, id_dir):
+        data_dir = id_dir / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
         self._mod.save_data(result, simruns_by_method, grids_by_method, feed, data_dir)
 

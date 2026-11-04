@@ -50,14 +50,17 @@ class DDFeed:
         scheme_module,
         waves_train: list,
         scheme_params: dict,
-        solver_cfg: dict = None,
+        solver_cfg: dict,
+        water_depth,
     ):
         self._mod = scheme_module
         self.scheme = scheme_module.__name__.split(".")[-1]
+        # BEM water depth of the base model (synthetic waves: dispersion, J)
+        self.water_depth = water_depth
         self.params = {
             **scheme_params,
             "waves_train": waves_train,
-            "solver": solver_cfg or {},
+            "solver": solver_cfg,
         }
 
         if not hasattr(scheme_module, "prep"):

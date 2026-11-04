@@ -3,7 +3,7 @@
   "waves_train": [
     "test_0_handle_case"
   ],
-  "base_model": "nlfk_x",
+  "base_model": "nlfk_syn_ncomp_5",
   "scheme_params": {
     "type": [
       "response"

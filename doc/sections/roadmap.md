@@ -6,7 +6,6 @@ This page tracks planned features, missing integrations, and known issues in HIV
 
 ## Priority
 
-### 3. implement robust test case
 ### 4. compute PI gains (need Bona)
 ### 8. Metric and plot option
 ### 5. update doc

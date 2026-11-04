@@ -1,0 +1,29 @@
+{
+  "name": "test_9_viscous_lin",
+  "description": "Linear",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": "linear",
+    "radiation": "state_space",
+    "fk": "linear_conv",
+    "diffraction": "linear_conv",
+    "pressure_field": null,
+    "drag": "viscous",
+    "pto": {
+      "stiffness": "cfd",
+      "damping": "cfd"
+    }
+  },
+  "identified": {
+    "c_v": 17062.587520832778,
+    "method": "response_opt",
+    "metric": "rmse_x",
+    "metric_value": 0.7939742799173708,
+    "identified_from": "C:\\Users\\antdu953\\OneDrive - Uppsala universitet (1)\\wec_modeling_benchmark\\code\\out\\identified_case\\test_9_viscous_lin"
+  }
+}

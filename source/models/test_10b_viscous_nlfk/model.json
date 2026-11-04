@@ -1,0 +1,32 @@
+{
+  "name": "test_10b_viscous_nlfk",
+  "description": "Full nonlinear FK eta(x,t), 5 wave components",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": null,
+    "radiation": "state_space",
+    "fk": null,
+    "diffraction": "linear_conv",
+    "pressure_field": {
+      "type": "airy_x",
+      "n_wave_components": 5
+    },
+    "drag": "viscous",
+    "pto": {
+      "stiffness": -430000,
+      "damping": 120000
+    }
+  },
+  "identified": {
+    "c_v": 16904.695159194587,
+    "method": "response_opt",
+    "metric": "rmse_x",
+    "metric_value": 1.196044081740119,
+    "identified_from": "C:\\Users\\antdu953\\OneDrive - Uppsala universitet (1)\\wec_modeling_benchmark\\code\\out\\identified_case\\test_10b_viscous_nlfk"
+  }
+}
