@@ -1,18 +1,19 @@
 # Pipeline Overview
 
-HIVE is built around three pipelines ran via scripts, `run_handle_data`, `run_validate` and `run_identify`, each driven by a JSON input file and
-writing outputs to a structured folder. 
+HIVE is built around pipelines ran via scripts, each driven by a JSON input file and writing outputs to a structured folder. The core chain is `run_handle_data` → `run_validate` → `run_metric`, with `run_identify` to build new models. 
 
 ## Roles
 
 | Script | What it does | Config location | Output location |
 |---|---|---|---|
-| `run_handle_data` | Reads raw CFD time series, applies cut times and optional resampling, computes wave parameters and hydrodynamic quantities, saves one processed dataset per case | `inputs/handle_case/<name>.json` | `data/handled/<name>/` |
-| `run_validate` | Loads processed datasets and a `model.json`, runs forward simulations via `SimRun`, computes metrics against the CFD reference, produces scatter plots over the $(H_s, T_e)$ parameter space | `inputs/validate_case/<name>.json` | `out/validated_case/<name>/` |
-| `run_identify` | Uses a scheme module (`viscous_drag`, `pi_gain`, or `linear_si`) to identify model parameters from CFD data, updates `model.json` with the result | `inputs/identify_case/<name>.json` | `models/<name>/` + `models/<name>/identification/` |
+| `run_handle_data` | Reads raw CFD time series, applies cut times and optional resampling, computes wave parameters, decomposes the wave and computes hydrodynamic quantities, saves one processed dataset per case | `inputs/handle_case/<name>.json` | `data/handled/<name>/` |
+| `run_validate` | Loads processed datasets (or generates synthetic waves) and `model.json` files, runs the forward simulations via `SimRun` and saves the simulated time series. No metric, no plot | `inputs/validate_case/<name>.json` | `out/validated_case/<name>/` |
+| `run_metric` | Reloads a `run_validate` output folder, computes all metrics against the CFD or a model reference, and makes the time series and metric plots | `inputs/metric_case/<name>.json` | `out/validated_case/<validated_case>/` (metric/, plots/) |
+| `run_identify` | Uses a scheme module (`viscous_drag` or `pi_gain`) to identify model parameters from CFD data or synthetic waves, writes the identified `model.json` (viscous drag) and the results | `inputs/identify_case/<name>.json` | `out/identified_case/<name>/` |
 
-Each script read the input .json file `--case <name>.json` argument. The stem of that filename becomes the output folder name — choose stems that are short, lowercase, and use underscores (e.g. `r5_reg`).
+Each script reads the input `.json` file given by the `--case <name>.json` argument. The stem of that filename becomes the output folder name — choose stems that are short, lowercase, and use underscores.
 
+All input files are strict: every key must be present (`null` means "none"), and a missing or unknown key stops the script with an error. There are no silent defaults.
 
 ---
 
@@ -21,50 +22,58 @@ Each script read the input .json file `--case <name>.json` argument. The stem of
 ```
 code/                      ← repo root
 ├── source/                ← classes, functions, config
-│   ├── classes/           ← Model, SimRun, DataHandle, Plotter, …
-│   ├── function/          ← sea state utils, error utils, …
-│   └── models/            ← .pkl based BEM model and other physics based models and identified models
+│   ├── classes/           ← Model, SimRun, DataHandle, HydroSphere, Wave, Metric, Plotter, …
+│   ├── function/          ← sea state utils, error utils, fe_conv, …
+│   └── models/            ← .pkl based BEM model and physics based models
 │       ├── bem/
-│       │   └── r5.pkl     ← base BEM HydroSphere file
-|       ├── 🔵 linear_sphere_r5
-|       |   └── model.json ← JSON model definition
-│       └── 🔴 example_identify/     ← run_identify output
-│           ├── model.json
-│           └── identification/
+│       │   └── 🔵 r5_m40/
+│       │       ├── r5_m40.pkl   ← HydroSphere (run_makeHydroSphere output)
+│       │       └── *.png
+│       ├── 🔵 lin/
+│       │   └── model.json       ← JSON model definition
+│       └── 🔵 test_9_viscous_lin/
+│           └── model.json       ← identified model, copied from out/identified_case/
 ├── script/                ← run_*.py entry points
 ├── inputs/                ← JSON config files
 │   ├── handle_case/
-│   │   └── 🔵 example_cases.json
+│   │   └── 🔵 test_0_handle_case.json
 │   ├── validate_case/
-│   │   └── 🔵 example_validate.json
+│   │   └── 🔵 test_2_physics.json
+│   ├── metric_case/
+│   │   └── 🔵 test_2_metric.json
 │   └── identify_case/
-│       └── 🔵 example_identify.json
+│       └── 🔵 test_9_viscous_lin.json
 ├── data/
-│   ├── bem/               ← raw BEM files to be converted to .pkl
+│   ├── bem/               ← raw WAMIT files, converted to .pkl by run_makeHydroSphere
+│   │   └── r5/
 │   ├── cfd/               ← raw CFD case folders
-│   │   └── out_Case_8p0_2p0_120000_-280000/
+│   │   ├── out_Case_65_20_120000_-430000_example/
+│   │   └── 🔴 out_Case_66_20_emptybasin/
 │   └── handled/           ← processed time series and figures
-│       └── 🔴 example_cases/
+│       └── 🔴 test_0_handle_case/
 │           ├── data/
 │           └── plots/
-├── out/                   ← validation outputs
-│   └── validated_case/
-│       └── 🔴 example_validate/
+├── out/
+│   ├── validated_case/
+│   │   └── 🔴 test_2_physics/   ← run_validate (data/) + run_metric (metric/, plots/)
+│   └── identified_case/
+│       └── 🔴 test_9_viscous_lin/
 └── doc/                   ← this documentation
 ```
 
-> 🔵 input config files &nbsp;&nbsp; 🔴 outputs written by the `run_*` scripts
+> 🔵 input files    🔴 outputs written by the `run_*` scripts
 
 ---
 
 ## Output
 
-The outputs are data (.csv), metrics (.json) and plots (.png and .pkl). Every plot is saved as both `.png` (for quick viewing) and `.pkl` (interactive Matplotlib
-figure). Reload a `.pkl` interactively with option `[3]` at the rerun prompt, or directly:
+The outputs are data (`.csv`), metrics (`.csv`), results (`.json`) and plots (`.png` and `.pkl`). Every plot is saved as both `.png` (for quick viewing) and `.pkl` (interactive Matplotlib figure). Reload a `.pkl` interactively with the "load saved figures" option at the rerun prompt, or directly:
 
 ```python
 import pickle, matplotlib.pyplot as plt
 
-fig = pickle.load(open("plots/sea_state.pkl", "rb"))
+fig = pickle.load(open("plots/spectrum.pkl", "rb"))
 plt.show()
 ```
+
+Every script also writes a copy of its input config and a `run.log` (`metric.log` for `run_metric`) next to its outputs.

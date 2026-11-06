@@ -7,8 +7,7 @@ This page tracks planned features, missing integrations, and known issues in HIV
 ## Priority
 
 ### 4. compute PI gains (need Bona)
-### 8. Metric and plot option
-### 5. update doc
+### 8. Metric and plot option (add metric, documentation, how to choose metric, etc)
 ### 5. report
 
 ### 6. console print fix: last run not displayed, progression bar instead

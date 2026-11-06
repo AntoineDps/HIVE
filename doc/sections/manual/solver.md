@@ -1,6 +1,6 @@
 # Solver
 
-Documents the solver entry used in `run_identify` and `run_validate` configs.
+Documents the solver entry used in `run_validate` (`solvers` list) and `run_identify` (`solver`) configs.
 
 ---
 
@@ -8,41 +8,74 @@ Documents the solver entry used in `run_identify` and `run_validate` configs.
 
 ```json
 {
-  "method": "rk4",
+  "method": "RK4",
   "dt": 0.05,
   "interpolation": {
-    "eta_hs": true,
-    "fe":     true,
-    "fk":     true
+    "restoring": "linear",
+    "excitation": "linear",
+    "cfd": "linear"
   }
 }
 ```
 
-| Field | Type | Default | Options / values | Description |
-|---|---|---|---|---|
-| `method` | `string` | `"rk4"` | `"euler"`, `"rk2"`, `"rk4"` | Integration method |
-| `dt` | `float` | `0.05` | any positive float (s) | Fixed timestep |
-| `interpolation` | `dict` | `{"fe": true, "eta_hs": true}` | keys: `"fe"`, `"fk"`, `"eta_hs"` — values: `true` / `false` | Sub-step interpolation flags passed to the model. `"fe"` interpolates the excitation force; `"eta_hs"` interpolates the wave elevation for hydrostatic correction |
+All fields are required.
 
-## Interpolation options (`solver.interpolation`)
+| Field | Type | Options / values | Description |
+|---|---|---|---|
+| `method` | `string` | `"euler"`, `"rk2"`, `"rk4"` (any case) | Fixed-step integration method |
+| `dt` | `float` | any positive float (s) | Fixed timestep |
+| `interpolation` | `dict` | keys `"restoring"`, `"excitation"`, `"cfd"`, all required — values `"linear"`, `"cubic"`, `null` | How measured inputs are read inside a time step. See [interpolation](#interpolation-options) |
 
-Set in the validate/identify solver config. For force terms driven by a measured time series: `true` interpolates the input at each RK sub-stage time, `false` freezes it at the start of the step. Post-processing always interpolates.
+In `run_validate`, the solver appears in the run label and the CSV name as `<method> <dt> <interp>`, with the three interpolation options as `lin` / `cub` / `nul` in the order restoring, excitation, cfd (e.g. `RK4 0.05 linlinlin`). Two solvers with the same method, `dt` and interpolation are an error.
+
+---
+
+## Interpolation options
+
+For force terms driven by a measured time series, `"linear"` or `"cubic"` interpolates the input at each RK sub-stage time, and `null` freezes it at the start of the step. Post-processing always interpolates.
 
 | Key | Terms | Input |
 |---|---|---|
-| `eta_hs` | `nonlinear_eta`, `nonlinear_eta_z0` | measured η(t) |
-| `fk` | `linear_conv` | precomputed `fe(t)` series |
-| `fk` | `fk_nonlinear`, `airy` | measured η(t) for the mask and Wheeler (the wave phase always uses the exact time) |
+| `restoring` | `restoring`: `nonlinear_eta`, `nonlinear_eta_z0` | measured η(t) |
+| `excitation` | `fk` / `diffraction`: `linear_conv` | precomputed `f_fk_lin` / `fd_lin` series |
+| `excitation` | `fk`: `nonlinear`; `pressure_field`: `airy` | measured η(t) for the wetted panels and Wheeler stretching (the wave phase always uses the exact time) |
+| `cfd` | any `{"type": "cfd", ...}` term | prescribed CFD columns |
 
-All other terms depend only on the state, or evaluate the wave components analytically (`_x` terms), and need no key. The former key `fe` is rejected: rename it to `fk`.
+Each key covers one family of sampled inputs. The input is interpolated, then the term computes its force from it as usual.
 
-## Notes
+**`restoring` — measured η(t) in the nonlinear static force**
 
-**dt mismatch** — if a solver `dt` differs from the CFD reference `dt` by more than 1 %, the script warns and asks to continue. Metrics are still computed via resampling, but accuracy may be reduced.
+| Term | What is interpolated | How it is used |
+|---|---|---|
+| `restoring`: `nonlinear_eta` | measured η at the reference gauge | submerged volume of the sphere below the flat surface at height η: \(F = \rho g V_{sub}(x, \eta) - m g\) |
+| `restoring`: `nonlinear_eta_z0` | same | Giorgi form: \(F = \rho g (V_{sub} - \eta A_{WP}) - m g\) |
 
-IRF and dt: fe_conv interpolates the IRF onto the η time step and convolves once, before the simulation. The result is a series on the wave grid. The old version could return one sample too many, which caused the test 4 error and a hidden one-step shift; that’s fixed.
-During the simulation: at every RK sub-step, the solver reads the series and the measured η at the exact time, using linear or cubic interpolation, or the start-of-step value with null. _x terms evaluate the wave components exactly, so they need no interpolation. The radiation state space is integrated by the solver itself.
-Synthetic waves: there’s no wave dt any more. The wave is generated once and sampled on each solver’s grid, so every solver sees the same wave.
-Interpolation order: linear limits RK4 to second order, because the middle stages read the inputs between samples. Cubic gets fourth order back.
-Output: every CSV column is on the solver grid. Plots show each run on its own grid. The metrics compare on the coarser of the model and reference grids, so there’s no interpolation error on nested grids. The cross-correlation and phase curves stay on the reference grid.
-Flat-surface nonlinear FK: the pressure is always recomputed at every sub-step. The interpolation setting only affects the measured η used for the wet panels and Wheeler stretching.
+**`excitation` — the wave excitation inputs**
+
+| Term | What is interpolated | How it is used |
+|---|---|---|
+| `fk`: `linear_conv` | the series `f_fk_lin`, computed once before the simulation by convolving η with the FK IRF (`fe_conv`) | the force is read directly from the series |
+| `diffraction`: `linear_conv` | the series `fd_lin` (η convolved with the diffraction IRF) | same |
+| `fk`: `nonlinear` | measured η, **only** for the free-surface height | η sets which panels are wetted (below the flat surface) and the Wheeler stretching of the pressure profile. The dynamic pressure itself, \(\rho g \sum A f_k(z) \cos(\omega t + \varphi)\), is computed from the wave components at the exact time: it needs no interpolation |
+| `pressure_field`: `airy` | measured η, same role | same as `fk` `nonlinear`, for the static + dynamic pressure integrated together |
+
+**`cfd` — prescribed CFD forces**
+
+| Term | What is interpolated | How it is used |
+|---|---|---|
+| any `{"type": "cfd", "force": <column>}` (and `pressure_field` `static_force` / `dynamic_force`) | the CFD column (e.g. `ftot`, `fpto`, `fhd_lin_r`) | the force is read directly from the column |
+
+**Terms with no key** — they read no sampled input:
+
+| Term | Why |
+|---|---|
+| `restoring`: `linear`, `nonlinear` | depend only on the body position \(x\) |
+| `radiation`: `state_space` | depends on the body velocity and the radiation states, integrated by the solver |
+| `drag`: `viscous`, `pto` gains | depend only on the body state |
+| `_x` terms (`nonlinear_eta_z0_x`, `nonlinear_eta_x`, `fk` `nonlinear_x`, `pressure_field` `airy_x`) | the wave η(x, t) and the pressure are rebuilt from the wave components at the exact time, so there are no samples to interpolate between |
+
+All other terms depend only on the state, or evaluate the wave components analytically (`_x` terms), and need no key.
+
+**Order of accuracy.** Linear interpolation limits RK4 to second order, because the middle stages read the inputs between samples. Cubic interpolation gives fourth order back. `null` is first order.
+
+
