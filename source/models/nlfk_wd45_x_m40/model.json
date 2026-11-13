@@ -1,0 +1,25 @@
+{
+  "name": "nlfk_wd45_x_m40",
+  "description": "Full nonlinear FK eta(x,t), mesh 40x40",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_wd45_m40",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": null,
+    "radiation": "state_space",
+    "fk": null,
+    "diffraction": "linear_conv",
+    "pressure_field": {
+      "type": "airy_x",
+      "n_wave_components": 30
+    },
+    "drag": null,
+    "pto": {
+      "stiffness": -460000,
+      "damping": 230000
+    }
+  }
+}

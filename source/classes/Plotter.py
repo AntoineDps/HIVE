@@ -68,6 +68,49 @@ class Plotter:
             Plotter._save(plt.gcf(), save_path, name, suffix)
 
     @staticmethod
+    def plot_lines_subplots(
+        panels: list,
+        xlabel="",
+        ylabel="",
+        title=None,
+        ncols=3,
+        save_path=None,
+        name=None,
+        suffix="series",
+    ):
+        """
+        One figure, one subplot per (panel_title, series) in panels, series
+        being (x, y, label) tuples as in plot_lines. The legend is drawn once
+        (labels of the first panel), so all panels should share the same
+        labels. Unused grid cells are hidden.
+        """
+        n = len(panels)
+        ncols = min(ncols, n)
+        nrows = int(np.ceil(n / ncols))
+        fig, axes = plt.subplots(
+            nrows, ncols, figsize=(5 * ncols, 3.5 * nrows), squeeze=False
+        )
+        for ax, (panel_title, series) in zip(axes.flat, panels):
+            for x, y, label in series:
+                ax.plot(x, y, label=label)
+            ax.set_title(panel_title, fontsize=9)
+            ax.grid(True)
+        for ax in axes.flat[n:]:
+            ax.set_visible(False)
+        for ax in axes[-1]:
+            ax.set_xlabel(xlabel)
+        for ax in axes[:, 0]:
+            ax.set_ylabel(ylabel)
+        handles, labels = axes.flat[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="lower center", ncol=len(labels))
+        if title:
+            fig.suptitle(title)
+        fig.tight_layout(rect=(0, 0.04, 1, 0.97 if title else 1))
+
+        if save_path:
+            Plotter._save(fig, save_path, name, suffix)
+
+    @staticmethod
     def plot_line(
         objs,
         x,

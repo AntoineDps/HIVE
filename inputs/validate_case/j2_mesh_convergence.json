@@ -1,0 +1,49 @@
+{
+  "models": [
+    {
+      "name": "nlfk_wd45_x_m10"
+    },
+    {
+      "name": "nlfk_wd45_x_m40"
+    },
+    {
+      "name": "nlfk_wd45_x_m50"
+    },
+    {
+      "name": "nlfk_wd45_x_m100"
+    },
+    {
+      "name": "nlfk_wd45_x_m200"
+    },
+    {
+      "name": "nlfk_wd45_x_m500"
+    }
+  ],
+  "wave_sources": [
+    {
+      "type": "cfd_case",
+      "case_name": "j2_single_handle_case"
+    }
+  ],
+  "solvers": [
+    {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    }
+  ],
+  "eta_inputs": [
+    {
+      "type": "true"
+    }
+  ],
+  "simulation": [
+    {
+      "type": "closed_loop"
+    }
+  ]
+}

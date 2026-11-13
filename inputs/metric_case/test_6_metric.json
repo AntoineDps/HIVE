@@ -6,5 +6,5 @@
     "variable": [],
     "metrics": true
   },
-  "reference": "cfd"
+  "reference": {"model": "nlfk", "solver": "RK4 0.05 cubcubcub"}
 }

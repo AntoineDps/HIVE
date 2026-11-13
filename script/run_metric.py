@@ -270,6 +270,16 @@ def reference_groups(groups: dict, runs: list, ref_spec, vconfig) -> tuple:
     Returns (metric_groups, reference_label).
     """
     if ref_spec == "cfd":
+        wave_only = sorted(
+            r["group"]
+            for r in runs
+            if r["reference"] is not None and not r["reference"].has_body
+        )
+        if wave_only:
+            raise ValueError(
+                f'reference "cfd" needs body motion: wave-only case(s) {wave_only} '
+                '-- use a model reference {"model": ..., "solver": ...}'
+            )
         return groups, "cfd"
     if not isinstance(ref_spec, dict) or set(ref_spec) != {"model", "solver"}:
         raise ValueError(
@@ -424,7 +434,8 @@ def _plot_objects(info: dict, ref_label: str) -> list:
     reference, the CFD then shown as 'cfd').
     """
     objs = []
-    if info["reference"] is not None:
+    # CFD shown when it has body motion (not for wave-only cases, e.g. empty basin)
+    if info["reference"] is not None and info["reference"].has_body:
         objs.append(
             _Labelled(info["reference"], "ref - cfd" if ref_label == "cfd" else "cfd")
         )

@@ -56,7 +56,9 @@ def eta2S(t, eta, freq="f"):
     A = z * 2 / N  # multipply by 2 and account for N
 
     S_f_fft = 0.5 * A**2 / df  # spectral frequencies
-    f_fft = np.arange(df, df * (Nz + 1), df)  # frequency vector
+    f_fft = df * np.arange(
+        1, Nz + 1
+    )  # frequency vector (Nz values, no float-step arange)
 
     # FFT filtered
     window_size = 5  # moving average filter

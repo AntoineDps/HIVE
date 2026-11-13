@@ -26,6 +26,10 @@ from source.classes.Wave import Wave
 #
 # Inputs:
 # - [cases.json]: SPH cases processing and plotting parameters
+# - [data/cfd/<case>/]: wg0.csv (required; several gauges: Elevation_0_m_ =
+#   reference gauge at x = 0, used for the sea state, + wg_positions.csv),
+#   displacement.csv and force.csv (both, or neither: wave-only case, e.g.
+#   empty basin, with damping and stiffness null in the config)
 #
 # Outputs:
 # - [<config_name>.json]: copy of the config used, for traceability.
@@ -36,6 +40,8 @@ from source.classes.Wave import Wave
 # - [wave.csv]: case wave parameters.
 # - [wave_recon.csv]: wave components A, w, k, phi (eta = sum A cos(w t + phi)),
 #   same w rows as the spectrum in wave.csv (energy band).
+# - [wg_positions.csv]: gauge number and x position (several gauges only);
+#   the other gauges are the eta_wg<i> columns of data.csv.
 # - [plot.png or plot.pkl]: plot image and pickle for active reload.
 #
 # Dependencies:
@@ -60,6 +66,8 @@ PLOT_DISPATCH = {
     "3d": DataHandle.scatter3d,
     "variable": DataHandle.plot_variable,
 }
+# plots that need the body motion/forces: skipped for wave-only cases (empty basin)
+BODY_PLOTS = {"power", "dynamics", "hydro", "3d"}
 
 # %% FUNCTIONS AND CLASSES
 
@@ -167,9 +175,10 @@ def process_case(
     )
 
     # nonlinear FK / hydrostatic forces from the CFD motion (same names as models)
-    data.compute_nonlinear_forces(
-        hydro_sphere, n_wave_components=config.n_wave_components
-    )
+    if data.has_body:
+        data.compute_nonlinear_forces(
+            hydro_sphere, n_wave_components=config.n_wave_components
+        )
 
     data.save(out_path)
     return data
@@ -326,7 +335,7 @@ def main():
         for case in config.cases:
             try:
                 log.info(
-                    "  Processing T=%.1f H=%.1f d=%d k=%d%s",
+                    "  Processing T=%.1f H=%.1f d=%s k=%s%s",
                     case["T"],
                     case["H"],
                     case["damping"],
@@ -384,6 +393,17 @@ def main():
             continue
         log.info("  Plotting: %s", plot_name)
         fn = PLOT_DISPATCH[plot_name]
+        objs = data_to_plot
+        if plot_name in BODY_PLOTS:
+            objs = [o for o in data_to_plot if o.has_body]
+            if len(objs) < len(data_to_plot):
+                log.warning(
+                    "    '%s' needs body motion/forces: skipped for wave-only case(s) %s",
+                    plot_name,
+                    [o.label for o in data_to_plot if not o.has_body],
+                )
+            if not objs:
+                continue
 
         if plot_name == "variable":
             # one plot per case and entry, named {label}_{tag}
@@ -400,9 +420,9 @@ def main():
                         suffix=tag,
                     )
         elif isinstance(active, bool):
-            fn(data_to_plot, save_path=plots_dir, name=None)
+            fn(objs, save_path=plots_dir, name=None)
         else:
-            fn(data_to_plot, active, save_path=plots_dir, name=None)
+            fn(objs, active, save_path=plots_dir, name=None)
 
     log.info("Done.")
     plt.show()

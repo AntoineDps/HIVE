@@ -908,6 +908,11 @@ class Model:
                 if v == "cfd":
                     _need_ref(f"pto {key} 'cfd'")
                     v = getattr(reference, key)
+                    if v is None:
+                        raise ValueError(
+                            f"pto {key} 'cfd': the reference case has no PTO gains "
+                            "(wave-only case) -- give numeric gains"
+                        )
                 gains[key] = float(v)
             forces.append(RestoringLinear(gains["stiffness"], name="fs_pto"))
             forces.append(LinearDamping(gains["damping"], name="fd_pto"))

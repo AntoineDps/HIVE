@@ -1,0 +1,31 @@
+{
+  "wave_type": "irr",
+  "cut_time": [
+    30,
+    0
+  ],
+  "duration": null,
+  "hydro_sphere_pkl": "r5_m40",
+  "dt": 0.05,
+  "water_depth": 50,
+  "wave_energy_fraction": 0.999,
+  "n_wave_components": 100,
+  "cases": [
+    {
+      "T": 8.0,
+      "H": 3.0,
+      "damping": 230000,
+      "stiffness": -460000,
+      "tag": null,
+      "plot": true
+    }
+  ],
+  "plot_options": {
+    "sea_state": true,
+    "power": true,
+    "dynamics": true,
+    "hydro": true,
+    "3d": true,
+    "variable": []
+  }
+}

@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 import pandas as pd
 import numpy as np
@@ -14,6 +15,27 @@ from source.classes.Plotter import Plotter
 from source.classes.Wave import Wave
 
 log = logging.getLogger(__name__)
+
+# raw CFD files (data/cfd/<case>/) and the raw data columns each must contain.
+# wg0.csv is required. displacement.csv and force.csv are the body files: both
+# present (body case) or both absent (wave-only case, e.g. empty basin).
+# Time vector: from displacement.csv (time_s_) for a body case -- the time
+# column of the CFD wg0.csv is not reliable --, from wg0.csv (Time_s_) for a
+# wave-only case. The files are put side by side row by row.
+# wg0.csv may hold several gauges: Elevation_0_m_ is the reference gauge at the
+# body position (x = 0), used for every sea-state computation (eta); the other
+# gauges Elevation_<i>_m_ are kept as eta_wg<i> when their positions are given
+# in wg_positions.csv (gauge;x_m_), and ignored (warning) otherwise.
+RAW_FILES = {
+    "wg0.csv": ("Elevation_0_m_",),
+    "displacement.csv": ("center_z_m_", "fvel_z_m_s_"),
+    "force.csv": ("ForceFluid_z_N_", "ForceTotal_z_N_"),
+}
+TIME_BODY = ("displacement.csv", "time_s_")
+TIME_WAVE_ONLY = ("wg0.csv", "Time_s_")
+BODY_FILES = ("displacement.csv", "force.csv")
+WG_POSITIONS = "wg_positions.csv"
+WG_EXTRA = re.compile(r"^Elevation_(\d+)_m_$")
 
 #! check fr
 #! check fe
@@ -56,6 +78,9 @@ class DataHandle:
         self.rho = rho
         self.g = g
         self.wave_comp = None  # wave components (A, w, k, phi), see decompose_wave
+        self.wg_positions = (
+            None  # gauge -> x [m] (several gauges only), see load_cfd_data
+        )
 
         # build case file
         self.param2case(T_case, H_case)
@@ -63,46 +88,62 @@ class DataHandle:
         # load files
         self.load_cfd_data(case_path, data_name)
 
+        # body case (motion + forces) or wave-only case (empty basin)
+        if self.has_body and (damping is None or stiffness is None):
+            raise ValueError(
+                f"{self.case}: body case (displacement.csv, force.csv) needs numeric "
+                f"PTO damping and stiffness, got {damping}, {stiffness}"
+            )
+        if not self.has_body and (damping is not None or stiffness is not None):
+            raise ValueError(
+                f"{self.case}: wave-only case (no displacement.csv / force.csv) -- "
+                f"damping and stiffness must be null, got {damping}, {stiffness}"
+            )
+
         # dt
         self.dt = self.dataset["t"][1] - self.dataset["t"][0]
 
+    @property
+    def has_body(self) -> bool:
+        """True if the case has body motion and forces (CFD with a body),
+        False for a wave-only case (empty basin)."""
+        return "x" in self.dataset.columns
+
     # %% METHODS
+
+    @staticmethod
+    def case_names(T, H, damping, stiffness, tag) -> tuple:
+        """
+        (raw CFD folder name, compact save name) of a case. PTO gains and tag
+        are left out when None (wave-only case: no gains), e.g.
+          out_Case_65_20_120000_-430000_example / Hs2p0_Te6p5_d120000_k-430000_example
+          out_Case_66_20_emptybasin             / Hs2p0_Te6p6_emptybasin
+        """
+        parts = ["out", "Case", str(T).replace(".", ""), str(H).replace(".", "")]
+
+        def _f(v: float) -> str:
+            return f"{float(v):.1f}".replace(".", "p")
+
+        save_parts = [f"Hs{_f(H)}", f"Te{_f(T)}"]
+        if damping is not None:
+            parts.append(str(damping))
+            save_parts.append(f"d{int(damping)}")
+        if stiffness is not None:
+            parts.append(str(stiffness))
+            save_parts.append(f"k{int(stiffness)}")
+        if tag is not None:
+            parts.append(tag)
+            save_parts.append(tag)
+        return "_".join(parts), "_".join(save_parts)
 
     def param2case(self, T, H):  #: format depend on sim
         """
         case name input -> raw data file name (CFD folder name, unchanged).
         Also sets save_name: the compact name used for processed output files.
         """
-        parts = [
-            "out",
-            "Case",
-            # wave_code,
-            str(T).replace(".", ""),
-            str(H).replace(".", ""),
-        ]
-
-        if self.damping is not None:
-            parts.append(str(self.damping))
-
-        if self.stiffness is not None:
-            parts.append(str(self.stiffness))
-
-        if self.tag is not None:
-            parts.append(self.tag)
-        self.case = "_".join(parts)
-
-        # compact save name: Hs2p0_Te8p0_d120000_k-280000[_tag]
-        def _f(v: float) -> str:
-            return f"{float(v):.1f}".replace(".", "p")
-
-        save_parts = [f"Hs{_f(H)}", f"Te{_f(T)}"]
-        if self.damping is not None:
-            save_parts.append(f"d{int(self.damping)}")
-        if self.stiffness is not None:
-            save_parts.append(f"k{int(self.stiffness)}")
-        if self.tag is not None:
-            save_parts.append(self.tag)
-        self.save_name = "_".join(save_parts)
+        self.case, self.save_name = self.case_names(
+            T, H, self.damping, self.stiffness, self.tag
+        )
 
     def load_cfd_data(self, case_path, data_name):
         """
@@ -119,6 +160,9 @@ class DataHandle:
                 (case_path / f"{self.save_name}_wave").with_suffix(".csv")
             )
             self._load_wave_comp(case_path, self.save_name)
+            pos = case_path / f"{self.save_name}_{WG_POSITIONS}"
+            if pos.is_file():
+                self.wg_positions = pd.read_csv(pos)
         # look for existing specific name file (legacy)
         elif (case_path.with_suffix(".csv")).is_file():
             case_path = case_path.parent / case_path.name.rsplit("_", 1)[0]
@@ -141,27 +185,94 @@ class DataHandle:
             # process from scratch
         else:
             full_path = case_path / f"{self.case}"
-            files = [
-                "displacement.csv",
-                "wg0.csv",
-                "force.csv",
-            ]
+            if not (full_path / "wg0.csv").is_file():
+                raise FileNotFoundError(
+                    f"{self.case}: wave gauge file wg0.csv not found in {full_path}"
+                )
+            present = [f for f in BODY_FILES if (full_path / f).is_file()]
+            if len(present) == 1:
+                raise FileNotFoundError(
+                    f"{self.case}: {present[0]} without "
+                    f"{[f for f in BODY_FILES if f not in present][0]} -- a body case "
+                    "needs both, a wave-only case neither"
+                )
+            if not present:
+                log.warning(
+                    "%s: no displacement.csv / force.csv -- wave-only case (no body "
+                    "motion and forces)",
+                    self.case,
+                )
+            files = ["wg0.csv"] + present
 
-            df_all = pd.concat(
-                [pd.read_csv(f"{full_path}/{f}", sep=";") for f in files], axis=1
-            )
+            time_file, time_col = TIME_BODY if present else TIME_WAVE_ONLY
+            extra_kept = (full_path / WG_POSITIONS).is_file()
+            frames = []
+            for f in files:
+                df = pd.read_csv(full_path / f, sep=";")
+                missing = [c for c in RAW_FILES[f] if c not in df.columns]
+                if missing:
+                    raise KeyError(
+                        f"{self.case}: column(s) {missing} not found in {f} "
+                        f"(columns: {list(df.columns)})"
+                    )
+                keep = list(RAW_FILES[f])
+                if f == time_file:
+                    if time_col not in df.columns:
+                        raise KeyError(
+                            f"{self.case}: time column {time_col!r} not found in {f} "
+                            f"(columns: {list(df.columns)})"
+                        )
+                    df = df.rename(columns={time_col: "t"})
+                    keep = ["t"] + keep
+                if f == "wg0.csv":
+                    others = [
+                        c
+                        for c in df.columns
+                        if WG_EXTRA.match(c) and c != "Elevation_0_m_"
+                    ]
+                    if others and extra_kept:
+                        keep += others
+                    elif others:
+                        log.warning(
+                            "%s: %d extra gauge(s) in wg0.csv ignored (no %s)",
+                            self.case,
+                            len(others),
+                            WG_POSITIONS,
+                        )
+                frames.append(df[keep])
+            log.info("%s: time vector from %s (%s)", self.case, time_file, time_col)
+            df_all = pd.concat(frames, axis=1)
 
-            # extract
-            cols_to_keep = df_all.columns.intersection(data_name.keys())
-            df_all = df_all.loc[:, ~df_all.columns.duplicated()]
-            df_all = df_all[cols_to_keep]
+            # rename: mapped columns, extra gauges Elevation_<i>_m_ -> eta_wg<i>
+            extra = {
+                c: f"eta_wg{WG_EXTRA.match(c).group(1)}"
+                for c in df_all.columns
+                if WG_EXTRA.match(c) and c != "Elevation_0_m_"
+            }
+            df_all = df_all.rename(columns={**data_name, **extra})
 
-            # rename
-            df_all = df_all.rename(columns=data_name)
-            missing = sorted(set(data_name) - set(cols_to_keep))
-            if missing:
-                raise KeyError(
-                    f"{self.case}: CFD column(s) {missing} not found in {files}"
+            # gauge positions (several gauges)
+            if extra:
+                pos = pd.read_csv(full_path / WG_POSITIONS, sep=";")
+                if list(pos.columns) != ["gauge", "x_m_"]:
+                    raise KeyError(
+                        f"{self.case}: {WG_POSITIONS} columns must be gauge;x_m_"
+                    )
+                gauges = {0} | {int(WG_EXTRA.match(c).group(1)) for c in extra}
+                if set(pos["gauge"]) != gauges:
+                    raise ValueError(
+                        f"{self.case}: {WG_POSITIONS} gauges do not match wg0.csv"
+                    )
+                x0 = float(pos.loc[pos["gauge"] == 0, "x_m_"].iloc[0])
+                if x0 != 0.0:
+                    raise ValueError(
+                        f"{self.case}: reference gauge 0 must be at x = 0 (body position), got {x0}"
+                    )
+                self.wg_positions = pos.sort_values("gauge").reset_index(drop=True)
+                log.info(
+                    "%s: %d wave gauges, reference gauge 0 at x = 0",
+                    self.case,
+                    len(gauges),
                 )
 
             # cut the dataframe if NaNs exist
@@ -257,6 +368,10 @@ class DataHandle:
         """
         from source.classes.Model import PanelPressure
 
+        if not self.has_body:
+            raise ValueError(
+                f"{self.label}: wave-only case, no body motion for the forces"
+            )
         panels = getattr(hydro_sphere, "panels", None)
         if panels is None:
             log.warning(
@@ -383,6 +498,12 @@ class DataHandle:
         # energy flux with the group velocity of that depth
         self.wave_params["J"] = waveJ(Te, Hs, self.wave_type, water_depth=water_depth)
 
+        self.dataset["etadot"] = np.gradient(self.dataset["eta"].to_numpy(), self.dt)
+
+        # wave-only case: no PTO, power or forces
+        if not self.has_body:
+            return
+
         # fpto
         self.dataset["fd_pto"] = -self.damping * self.dataset["xdot"]
         self.dataset["fs_pto"] = -self.stiffness * self.dataset["x"]
@@ -407,7 +528,6 @@ class DataHandle:
             )
 
         # others
-        self.dataset["etadot"] = np.gradient(self.dataset["eta"].to_numpy(), self.dt)
         self.dataset["xddot"] = np.gradient(self.dataset["xdot"].to_numpy(), self.dt)
 
         if r is not None:
@@ -604,6 +724,10 @@ class DataHandle:
         if self.wave_comp is not None:
             full_path_comp = save_pathing(path, name, "wave_recon", ".csv")
             self.wave_comp.to_csv(full_path_comp, index=False, encoding="utf-8")
+        if self.wg_positions is not None:
+            self.wg_positions.to_csv(
+                Path(path) / f"{name}_{WG_POSITIONS}", index=False, encoding="utf-8"
+            )
 
     @property
     def water_depth(self):
@@ -661,31 +785,9 @@ class DataHandle:
 
         case_lookup = {}
         for c in raw["cases"]:
-            # old CFD folder name (for finding raw data)
-            case_str = "_".join(
-                [
-                    "out",
-                    "Case",
-                    str(c["T"]).replace(".", ""),
-                    str(c["H"]).replace(".", ""),
-                    str(c["damping"]),
-                    str(c["stiffness"]),
-                ]
+            case_str, save_name = cls.case_names(
+                c["T"], c["H"], c["damping"], c["stiffness"], c.get("tag")
             )
-
-            # new compact save name
-            def _f(v):
-                return f"{float(v):.1f}".replace(".", "p")
-
-            save_parts = [
-                f"Hs{_f(c['H'])}",
-                f"Te{_f(c['T'])}",
-                f"d{int(c['damping'])}",
-                f"k{int(c['stiffness'])}",
-            ]
-            if c.get("tag") is not None:
-                save_parts.append(c["tag"])
-            save_name = "_".join(save_parts)
 
             case_lookup[case_str] = c  # old format key
             case_lookup[save_name] = c  # new format key
@@ -764,23 +866,29 @@ class DataHandle:
         else:
             raise KeyError("wave_params must contain either 'w' or 'f'")
 
-        series = []
+        # one figure, one subplot per wave: measured spectra (FFT, filtered
+        # FFT, Welch) vs the theoretical spectrum
+        panels = []
         for obj in objs:
-            x = obj.wave_params[x_col]
-            series.append((x, obj.wave_params.S_fft, f"S_fft - {obj.label}"))
-            series.append((x, obj.wave_params.S_fft_filt, f"S_fft_filt - {obj.label}"))
-            series.append((x, obj.wave_params.S_welch, f"S_welch - {obj.label}"))
-            series.append(
+            wp = obj.wave_params
+            x = wp[x_col]
+            panels.append(
                 (
-                    x,
-                    obj.wave_params.S_th,
-                    f"theoretical ({obj.wave_params.S_type[0]}, "
-                    f"gamma={obj.wave_params.gamma[0]}) - {obj.label}",
+                    obj.label,
+                    [
+                        (x, wp.S_fft, "S_fft"),
+                        (x, wp.S_fft_filt, "S_fft_filt"),
+                        (x, wp.S_welch, "S_welch"),
+                        (
+                            x,
+                            wp.S_th,
+                            f"theoretical ({wp.S_type[0]}, gamma={wp.gamma[0]})",
+                        ),
+                    ],
                 )
             )
-
-        Plotter.plot_lines(
-            series,
+        Plotter.plot_lines_subplots(
+            panels,
             xlabel=xlabel,
             ylabel="m^2.Hz",
             title="Spectrum realization",

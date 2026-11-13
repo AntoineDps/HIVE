@@ -520,10 +520,11 @@ def main():
                 interpolation=solver_entry["interpolation"],
                 reference=run["reference"],
             )
-            # initial state: CFD state at t0 for CFD cases (mitigates the start
-            # transient), at rest for synthetic waves (radiation states at 0)
+            # initial state: CFD state at t0 for CFD cases with a body (mitigates
+            # the start transient), at rest for synthetic waves and wave-only
+            # cases (empty basin) (radiation states at 0)
             x0 = xdot0 = 0.0
-            if run["reference"] is not None:
+            if run["reference"] is not None and run["reference"].has_body:
                 x0 = float(run["reference"].dataset["x"].iloc[0])
                 xdot0 = float(run["reference"].dataset["xdot"].iloc[0])
             result = SimRun.simulate(

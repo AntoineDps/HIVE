@@ -38,8 +38,8 @@ from source.config import DATA_DIR, MODEL_DIR
 # %% INPUT
 
 # buoy
-name_input = "r5"
-name_output = "r5_m80"
+name_input = "r5_wd45"
+name_output = "r5_wd45_m40"
 r = 5
 
 # WAMIT output: data/bem/<name_input>/<name_input>.1, .3, .3fk, .3sc, _JR.3, _KR.1
@@ -47,7 +47,7 @@ wamit_dir = DATA_DIR / "bem" / name_input
 rho = 1025
 g = 9.81
 ulen = 1.0
-water_depth = 50  # water depth, or "deep"
+water_depth = 45  # water depth, or "deep"
 
 # radiation state space: orders 1..n_state tried, lowest stable order with
 # fit error (NMSE) <= rad_tol kept (else the best stable fit)
@@ -56,8 +56,8 @@ rad_tol = 1e-4
 
 # mesh
 mesh = True
-n_phi = 80
-n_theta = 80
+n_phi = 40
+n_theta = 40
 
 # plots: shown on screen (always saved)
 show_plots = False

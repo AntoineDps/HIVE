@@ -1,0 +1,22 @@
+{
+  "name": "j2_lin",
+  "description": "linear, mesh 50x50, water depth 45 m",
+  "type": "physics",
+  "body": {
+    "hydro_sphere_pkl": "r5_wd45_m50",
+    "rho": 1025,
+    "g": 9.81
+  },
+  "force_terms": {
+    "restoring": "linear",
+    "radiation": "state_space",
+    "fk": "linear_conv",
+    "diffraction": "linear_conv",
+    "pressure_field": null,
+    "drag": null,
+    "pto": {
+      "stiffness": "cfd",
+      "damping": "cfd"
+    }
+  }
+}

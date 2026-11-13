@@ -234,8 +234,18 @@ def _load_synthetic(ws: dict, solver_cfg: dict, water_depth) -> list:
 def _load_wave_sources(waves_train: list, solver_cfg: dict, water_depth) -> list:
     cases = []
     for ws in waves_train:
-        src_type = ws.get("type", "cfd_case")
+        if not isinstance(ws, dict) or "type" not in ws:
+            raise ValueError(
+                f"waves_train entry {ws!r}: pi_gain needs a dict with a 'type', e.g. "
+                '{"type": "cfd_case", "case_name": "<handled folder>"} or '
+                '{"type": "synthetic", ...}'
+            )
+        src_type = ws["type"]
         if src_type == "cfd_case":
+            if set(ws) != {"type", "case_name"}:
+                raise ValueError(
+                    f"waves_train cfd_case entry {ws}: keys must be exactly type, case_name"
+                )
             loaded = _load_cfd_case(ws["case_name"])
         elif src_type == "synthetic":
             loaded = _load_synthetic(ws, solver_cfg, water_depth)
@@ -352,24 +362,49 @@ def run(opt, feed, config):
 
             elif method == "opt":
                 call_count = [0]
+                # one status line, rewritten at each evaluation
+                ibar = tqdm(desc=f"  {label}", unit="eval", leave=False)
+                track = {"best": None, "unstable": 0}
 
                 def _obj(params, _case=case):
                     call_count[0] += 1
                     B, K = params
+                    t_e = time.perf_counter()
                     sr_ = _run_sim_pto(opt, B, K, _case, interp_cfg, early_stop_fn)
-                    return (
-                        np.inf
-                        if sr_ is None
-                        else objective.sign() * _compute_power(sr_, B)
+                    P = _compute_power(sr_, B) if sr_ is not None else np.nan
+                    val = np.inf if sr_ is None else objective.sign() * P
+                    if not np.isfinite(val):
+                        track["unstable"] += 1
+                    elif track["best"] is None or val < track["best"][0]:
+                        track["best"] = (val, B, K, P)
+                    best = track["best"]
+                    ibar.update(1)
+                    # current gains are not shown: most evaluations are the
+                    # finite-difference steps of L-BFGS-B, a tiny shift of the
+                    # current point, so only the objective and the best change
+                    ibar.set_postfix_str(
+                        f"eval {call_count[0]} "
+                        + (f"P={P:.3f}W" if np.isfinite(val) else "unstable")
+                        + (
+                            f" | best B={best[1]:.0f} K={best[2]:.0f} P={best[3]:.1f}W"
+                            if best
+                            else ""
+                        )
+                        + f" | unstable {track['unstable']} | {time.perf_counter() - t_e:.1f}s/eval"
                     )
+                    return val
 
-                res = minimize(
-                    _obj,
-                    x0=[B_init, K_init],
-                    method="L-BFGS-B",
-                    bounds=[(B_min, B_max), (K_min, K_max)],
-                    options={"maxiter": 100, "ftol": 1e-9},
-                )
+                # unstable candidates (inf) give NaN finite-difference gradients:
+                # counted in the status line instead of numpy warnings
+                with np.errstate(invalid="ignore"):
+                    res = minimize(
+                        _obj,
+                        x0=[B_init, K_init],
+                        method="L-BFGS-B",
+                        bounds=[(B_min, B_max), (K_min, K_max)],
+                        options={"maxiter": 100, "ftol": 1e-9},
+                    )
+                ibar.close()
                 B_opt, K_opt = res.x
                 elapsed_id = time.perf_counter() - t0
                 sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
@@ -412,8 +447,10 @@ def run(opt, feed, config):
                         for B, K in pairs
                     )
                 else:
-                    results_flat = [
-                        _eval_grid_point(
+                    results_flat = []
+                    gbar = tqdm(pairs, desc=f"  {label} grid", unit="pt", leave=False)
+                    for B, K in gbar:
+                        P = _eval_grid_point(
                             B,
                             K,
                             case,
@@ -424,8 +461,13 @@ def run(opt, feed, config):
                             stab_r,
                             stab_on,
                         )
-                        for B, K in tqdm(pairs, desc="grid", leave=False)
-                    ]
+                        results_flat.append(P)
+                        ok = [p for p in results_flat if np.isfinite(p)]
+                        gbar.set_postfix_str(
+                            f"B={B:.0f} K={K:.0f} "
+                            + (f"P={P:.1f}W" if np.isfinite(P) else "unstable")
+                            + (f" | best P={max(ok):.1f}W" if ok else "")
+                        )
 
                 costs = np.array(results_flat).reshape(n_B, n_K)
                 idx = np.unravel_index(np.nanargmax(costs), costs.shape)
