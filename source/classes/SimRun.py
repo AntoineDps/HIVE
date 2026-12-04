@@ -193,7 +193,9 @@ class SimRun:
         dataset = pd.read_csv(path)
         _add_pto_power(dataset)  # recompute: also corrects CSVs saved before Pd+Ps
         sim_time = (
-            float(dataset["sim_time"].iloc[0]) if "sim_time" in dataset.columns else None
+            float(dataset["sim_time"].iloc[0])
+            if "sim_time" in dataset.columns
+            else None
         )
         return cls(dataset, label or path.stem, sim_time=sim_time)
 
@@ -207,11 +209,17 @@ class SimRun:
     # [DataHandle reference, SimRun, SimRun, ...] plot identically.
 
     @staticmethod
-    def plot_states(objs, save_path=None, name=None):
+    def plot_states(objs, save_path=None, name=None, peaks=None):
         """x, xdot, eta, fpto, Pabs — one figure per variable.
         Pabs = Pd + Ps (damper + spring power, as in DataHandle) can be negative.
+        peaks: the paired peaks of run_metric for this case ({model label:
+        {"x": {side: {...}}}}, see Metric._paired_peaks). When given, the x
+        figure also shows the identified peaks (crest ▲, trough ▼) of the
+        reference (black) and of each model (its line colour), and the
+        reference cycle boundaries (dotted vertical lines).
         """
         from source.classes.DataHandle import DataHandle
+        from source.classes.Plotter import Plotter
         import matplotlib.pyplot as plt
 
         safe = _safe_name(name) if name else None
@@ -225,15 +233,53 @@ class SimRun:
             objs_with = [o for o in objs if var in o.dataset.columns]
             if not objs_with:
                 continue
+            with_peaks = var == "x" and bool(peaks)
             DataHandle.plot_line(
                 objs_with,
                 y=var,
                 ylabel=ylabel,
                 title=f"{var}  —  {name}" if name else var,
-                save_path=save_path,
+                save_path=None if with_peaks else save_path,
                 name=safe,
                 suffix=var,
             )
+            if with_peaks:
+                fig = plt.gcf()
+                SimRun._draw_peaks(fig.axes[0], peaks)
+                if save_path:
+                    Plotter._save(fig, save_path, safe, var)
+
+    @staticmethod
+    def _draw_peaks(ax, peaks):
+        """Identified x peaks on the x time-series axis (see plot_states)."""
+        colors = {ln.get_label(): ln.get_color() for ln in ax.get_lines()}
+        first = next(iter(peaks.values()))["x"]
+        for t0 in first["crest"]["t0"]:
+            ax.axvline(t0, color="0.75", lw=0.5, ls=":", zorder=0)
+        for side, mk in (("crest", "^"), ("trough", "v")):
+            pk = first[side]
+            ax.scatter(
+                pk["t_ref"],
+                pk["y_ref"],
+                marker=mk,
+                s=30,
+                facecolors="none",
+                edgecolors="k",
+                zorder=6,
+                label=f"ref {side}s",
+            )
+            for label, d in peaks.items():
+                pm = d["x"][side]
+                ax.scatter(
+                    pm["t_sim"],
+                    pm["y_sim"],
+                    marker=mk,
+                    s=18,
+                    color=colors.get(label, "C3"),
+                    zorder=7,
+                    label=f"{label.split(' | ')[0]} {side}s",
+                )
+        ax.legend(fontsize=7)
 
     @staticmethod
     def plot_forces(objs, save_path=None, name=None):
@@ -248,7 +294,16 @@ class SimRun:
         from source.classes.DataHandle import DataHandle
 
         _skip = {
-            "t", "x", "xdot", "eta", "fpto", "Pabs", "Pd", "Ps", "sim_time", "time_ratio"
+            "t",
+            "x",
+            "xdot",
+            "eta",
+            "fpto",
+            "Pabs",
+            "Pd",
+            "Ps",
+            "sim_time",
+            "time_ratio",
         }
         safe = _safe_name(name) if name else None
 

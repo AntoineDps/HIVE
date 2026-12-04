@@ -62,14 +62,20 @@ def compute_fft(signal, dt):
 
 dt = 0.05
 
+w_min_waves = 0.5
+w_max_waves = 2.4
+n_waves = 100  # number of components
+amp_waves = 0.2
+phase_waves = "random"
+
 # %% SIGNAL 1: wave elevation only (multi-sin)
 
 # inputs
-w_min_1 = 0.5
-w_max_1 = 2.4
-n_1 = 100  # number of components
-amp_1 = 0.2
-phase_1 = "random"
+w_min_1 = w_min_waves
+w_max_1 = w_max_waves
+n_1 = n_waves
+amp_1 = amp_waves
+phase_1 = phase_waves
 file_1 = OUT / "eta_multisine_signal_1.csv"
 
 # compute
@@ -82,39 +88,23 @@ tper_1 = 2 * np.pi / dw_1
 t_1 = np.arange(0, tper_1, dt)
 amps_1 = np.full(n_1, amp_1)
 
-# generate
-signal_1 = multisine(t_1, f_1, amps_1, phase=phase_1)
+# generate eta
+wave_1 = multisine(t_1, f_1, amps_1, phase=phase_1, seed=42)
 
 # frequency domain
-w_fft_1, fft_1 = compute_fft(signal_1, dt)
+w_fft_1, fft_1 = compute_fft(wave_1, dt)
 
 # save
-save_signals(file_1, t_1, **{"eta": signal_1})
-
-# plot
-fig, axes = plt.subplots(2, 1, figsize=(14, 6))
-fig.suptitle(
-    f"Signal 1: multisin wave elevation only — period = {tper_1:.1f} s - frequencies: {min(w_1):.2f} to {max(w_1):.2f} rad/s - periods: {min(T_1):.2f} to {max(T_1):.2f} s"
-)
-
-axes[0].plot(t_1, signal_1, lw=0.7)
-axes[0].set(ylabel="eta [m]", xlabel="t [s]")
-axes[0].grid(True)
-
-axes[1].plot(w_fft_1, np.abs(fft_1), lw=0.7)
-axes[1].set(ylabel="eta [m]", xlabel="ω [rad/s]")
-axes[1].grid(True)
-
-plt.tight_layout()
+save_signals(file_1, t_1, **{"eta": wave_1})
 
 # %% SIGNAL 2: wave elevation (multi-sin) + PTO force (random)
 
 # inputs wave
-w_min_2 = 0.5
-w_max_2 = 2.4
-n_2 = 100  # number of components
-amp_2 = 0.2
-phase_2 = "random"
+w_min_2 = w_min_waves
+w_max_2 = w_max_waves
+n_2 = n_waves
+amp_2 = amp_waves
+phase_2 = phase_waves
 
 # input pto
 amp_pto_2 = 900000  # N    — uniform random between -AMP_PTO_2 and +AMP_PTO_2
@@ -136,57 +126,33 @@ amps_2 = np.full(n_2, amp_2)
 # compute pto
 b_filt, a_filt = butter(4, w_filt_max_2 / (np.pi / dt), btype="low")
 
-# generate
-signal_21 = multisine(t_2, f_2, amps_2, phase=phase_2)
+# generate eta
+# wave_2 = multisine(t_2, f_2, amps_2, phase=phase_2, seed=42)
 
 # generate PTO
 rng_pto_2 = np.random.default_rng(seed_2)
-signal_22 = rng_pto_2.uniform(-amp_pto_2, amp_pto_2, size=len(t_2))
-signal_filt_22 = filtfilt(b_filt, a_filt, signal_22)
-signal_filt_22 = np.clip(signal_filt_22, -1e6, 1e6)
+pto_2 = rng_pto_2.uniform(-amp_pto_2, amp_pto_2, size=len(t_2))
+pto_filt_2 = filtfilt(b_filt, a_filt, pto_2)
+pto_filt_2 = np.clip(pto_filt_2, -1e6, 1e6)
 
 # frequency domain
-w_fft_21, fft_21 = compute_fft(signal_21, dt)
-w_fft_22, fft_22 = compute_fft(signal_22, dt)
-w_fft_filt_22, fft_filt_22 = compute_fft(signal_filt_22, dt)
+w_fft_21, fft_21 = compute_fft(wave_1, dt)
+w_fft_22, fft_22 = compute_fft(pto_2, dt)
+w_fft_filt_22, fft_filt_22 = compute_fft(pto_filt_2, dt)
 
 # save
-save_signals(file_2, t_2, **{"eta": signal_21, "fpto": signal_22})
-
-# plot
-fig, axes = plt.subplots(4, 1, figsize=(14, 6))
-fig.suptitle(
-    f"Signal 2: multisin wave elevation + random PTO — period = {tper_2:.1f} s - frequencies: {min(w_2):.2f} to {max(w_2):.2f} rad/s - periods: {min(T_2):.2f} to {max(T_2):.2f} s"
-)
-
-axes[0].plot(t_2, signal_21, lw=0.7)
-axes[0].set(ylabel="eta [m]", xlabel="t [s]")
-axes[0].grid(True)
-
-axes[1].plot(w_fft_21, np.abs(fft_21), lw=0.7)
-axes[1].set(ylabel="eta [m]", xlabel="ω [rad/s]")
-axes[1].grid(True)
-
-axes[2].plot(t_2, signal_22, lw=0.7, color="red")
-axes[2].plot(t_2, signal_filt_22, lw=0.7, color="orange")
-axes[2].set(ylabel="f_pto [N]", xlabel="t [s]")
-axes[2].grid(True)
-
-axes[3].plot(w_fft_22, np.abs(fft_22), lw=0.7, color="red")
-axes[3].plot(w_fft_filt_22, np.abs(fft_filt_22), lw=0.7, color="orange")
-axes[3].set(ylabel="f_pto [N]", xlabel="ω [rad/s]")
-axes[3].grid(True)
+save_signals(file_2, t_2, **{"eta": wave_1, "fpto": pto_filt_2})
 
 plt.tight_layout()
 
 # %% SIGNAL 3: wave elevation (multi-sin) + PTO force (multisin)
 
 # inputs wave
-w_min_eta_3 = 0.5
-w_max_eta_3 = 2.4
-n_eta_3 = 100  # number of components
-amp_eta_3 = 0.2
-phase_eta_3 = "random"
+w_min_eta_3 = w_min_waves
+w_max_eta_3 = w_max_waves
+n_eta_3 = n_waves
+amp_eta_3 = amp_waves
+phase_eta_3 = phase_waves
 
 # input pto
 w_min_pto_3 = 0.1
@@ -216,24 +182,27 @@ t_pto_3 = np.arange(0, tper_pto_3, dt)
 amps_pto_3 = np.full(n_pto_3, amp_pto_3)
 
 # generate
-signal_31 = multisine(t_3, f_eta_3, amps_eta_3, phase=phase_eta_3)
-signal_32 = multisine(t_3, f_pto_3, amps_pto_3, phase=phase_pto_3)
-signal_32 = np.clip(signal_32, -1e6, 1e6)
+# wave_3 = multisine(t_3, f_eta_3, amps_eta_3, phase=phase_eta_3, seed=42)
+pto_3 = multisine(t_3, f_pto_3, amps_pto_3, phase=phase_pto_3)
+pto_3 = np.clip(pto_3, -1e6, 1e6)
 
 # frequency domain
-w_fft_31, fft_31 = compute_fft(signal_31, dt)
-w_fft_32, fft_32 = compute_fft(signal_32, dt)
+w_fft_31, fft_31 = compute_fft(wave_1, dt)
+w_fft_32, fft_32 = compute_fft(pto_3, dt)
 
 # save
-save_signals(file_3, t_3, **{"eta": signal_31, "fpto": signal_32})
+save_signals(file_3, t_3, **{"eta": wave_1, "fpto": pto_3})
 
-# plot
-fig, axes = plt.subplots(4, 1, figsize=(14, 6))
+# %% PLOT
+
+fig, axes = plt.subplots(6, 1, figsize=(14, 6))
+
+# eta
 axes[0].set_title(
-    f"Signal 3: multisin wave elevation — period = {tper_eta_3:.1f} s - frequencies: {min(w_eta_3):.2f} to {max(w_eta_3):.2f} rad/s"
+    f"Signal 1: multisin wave elevation — period = {tper_eta_3:.1f} s - frequencies: {min(w_eta_3):.2f} to {max(w_eta_3):.2f} rad/s"
 )
 
-axes[0].plot(t_3, signal_31, lw=0.7)
+axes[0].plot(t_3, wave_1, lw=0.7)
 axes[0].set(ylabel="eta [m]", xlabel="t [s]")
 axes[0].grid(True)
 
@@ -241,16 +210,26 @@ axes[1].plot(w_fft_31, np.abs(fft_31), lw=0.7)
 axes[1].set(ylabel="eta [m]", xlabel="ω [rad/s]")
 axes[1].grid(True)
 
+# pto 2
 axes[2].set_title(
-    f"Signal 3: multisin PTO — period = {tper_pto_3:.1f} s - frequencies: {min(w_pto_3):.2f} to {max(w_pto_3):.2f} rad/s"
+    f"Signal 2: random PTO — period = {tper_2:.1f} s - frequencies: {min(w_2):.2f} to {max(w_2):.2f} rad/s - periods: {min(T_2):.2f} to {max(T_2):.2f} s"
 )
-axes[2].plot(t_3, signal_32, lw=0.7, color="red")
-axes[2].set(ylabel="f_pto [N]", xlabel="t [s]")
+
+axes[2].plot(w_fft_21, np.abs(fft_21), lw=0.7)
+axes[2].set(ylabel="eta [m]", xlabel="ω [rad/s]")
 axes[2].grid(True)
 
-axes[3].plot(w_fft_32, np.abs(fft_32), lw=0.7, color="red")
-axes[3].set(ylabel="f_pto [N]", xlabel="ω [rad/s]")
-axes[3].grid(True)
+# pto 3
+axes[4].set_title(
+    f"Signal 3: multisin PTO — period = {tper_pto_3:.1f} s - frequencies: {min(w_pto_3):.2f} to {max(w_pto_3):.2f} rad/s"
+)
+axes[4].plot(t_3, pto_3, lw=0.7, color="red")
+axes[4].set(ylabel="f_pto [N]", xlabel="t [s]")
+axes[4].grid(True)
+
+axes[5].plot(w_fft_32, np.abs(fft_32), lw=0.7, color="red")
+axes[5].set(ylabel="f_pto [N]", xlabel="ω [rad/s]")
+axes[5].grid(True)
 
 plt.tight_layout()
 

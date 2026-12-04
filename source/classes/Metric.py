@@ -5,7 +5,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.signal import find_peaks
+
+from scipy.signal import welch
 
 from source.function.error_utils import metricError, cross_correlation, inst_phase_diff
 from source.classes.Plotter import Plotter
@@ -19,7 +20,8 @@ from source.classes.Plotter import Plotter
 #   nrmse_range / nrmse_true for x, xdot, f_pto, P_abs
 #   rel_error_mean_P_abs
 #   error_min / error_max for f_pto, P_abs
-#   peak_error for x, xdot, f_pto, P_abs
+#   peak_{side}_error_mean / _std / _var, nrmse_peak_true_{side}: side crest /
+#   trough for x, xdot, f_pto (paired peaks per reference cycle, _paired_peaks)
 #   time_ratio
 #   dist_mean_error / dist_mae / dist_std / dist_var for x, xdot, f_pto, P_abs
 #   phase_lag_s / corr_peak for x, xdot
@@ -28,11 +30,18 @@ from source.classes.Plotter import Plotter
 # 1D CSVs per case:
 #   cross_corr_{group}.csv  — lag_s, ref_x, ref_xdot + {model}_x + {model}_xdot cols
 #   inst_phase_{group}.csv  — t + {model}_x_deg + {model}_xdot_deg
+#   spectrum_{group}.csv    — w, ref_x, ref_xdot + {model}_x + {model}_xdot
+#   peaks_{group}.csv       — t, signal, side, ref_t, ref + {model}_t + {model}
+#                             + {model}_error (one row per reference cycle peak;
+#                             t = cycle start, *_t = peak time)
+#                             (Welch PSD [unit^2 s/rad], see _welch)
 #
 # Summary CSV (model_stats.csv): rows=models, cols={metric}_{mean|std|min|max}
 #
 # Plot options:
-#   "metrics": true   →  all metric plots with default metric set
+#   "metrics": true   →  cross-correlation, phase rose, spectra, scalar / stat
+#                        / grid plots of _DEFAULT_METRICS, and stat_case: the
+#                        statistics of the error vectors within each case
 #   "metrics": false  →  skip
 #
 # Author:          Antoine
@@ -43,13 +52,25 @@ from source.classes.Plotter import Plotter
 
 log = logging.getLogger(__name__)
 
+# plotted metric groups (fixed): one scalar_<group> and one stat_<group> figure
+# per group, one grid_<metric> figure per metric
+PEAK_SIGNALS = ("x", "xdot", "f_pto")
+PEAK_SIDES = ("crest", "trough")
+
+# Welch spectra of x and xdot: segment length [s] (Hann window, 50 % overlap);
+# the whole record when shorter. Frequency resolution 2*pi / WELCH_SEGMENT_S.
+WELCH_SEGMENT_S = 200.0
+
+
+# plotted scalar metrics (scalar, stat and grid plots)
 _DEFAULT_METRICS = [
-    "nrmse_range_x",
-    "nrmse_range_xdot",
-    "nrmse_range_f_pto",
-    "nrmse_range_P_abs",
+    "nrmse_true_x",
+    "nrmse_true_xdot",
+    "nrmse_true_f_pto",
+    "nrmse_true_P_abs",
     "rel_error_mean_P_abs",
     "time_ratio",
+    *[f"nrmse_peak_true_{side}_{tag}" for tag in PEAK_SIGNALS for side in PEAK_SIDES],
 ]
 
 
@@ -101,12 +122,62 @@ def _get_P_abs(dataset: pd.DataFrame) -> np.ndarray:
     return _column(dataset, "Pabs")
 
 
-def _peak_error(y_sim: np.ndarray, y_ref: np.ndarray) -> float:
-    pk_sim, _ = find_peaks(y_sim)
-    pk_ref, _ = find_peaks(y_ref)
-    if pk_sim.size == 0 or pk_ref.size == 0:
-        return np.nan
-    return float(np.mean(y_sim[pk_sim]) - np.mean(y_ref[pk_ref]))
+def _paired_peaks(y_sim: np.ndarray, y_ref: np.ndarray, t: np.ndarray) -> dict:
+    """
+    Paired peaks per reference cycle. Cycles run between consecutive zero
+    up-crossings of the reference y_ref - mean(y_ref); in each cycle window:
+    crest = max(y - mean(y)), trough = -min(y - mean(y)) (positive magnitude),
+    for the reference and for the model (each about its own mean), so the
+    pairs compare peak heights, not offsets. Assumes a phase lag small
+    against the period (the model peak stays in the reference cycle).
+    Returns {side: {"t0": cycle start, "ref"/"sim": peak heights,
+    "t_ref"/"t_sim": peak times, "y_ref"/"y_sim": signal values at the peaks}}.
+    """
+    rc = y_ref - np.mean(y_ref)
+    sc = y_sim - np.mean(y_sim)
+    up = np.flatnonzero((rc[:-1] < 0) & (rc[1:] >= 0)) + 1
+    segs = [slice(a, b) for a, b in zip(up[:-1], up[1:])]
+    t0 = np.array([t[sl.start] for sl in segs])
+    out = {}
+    for side, pick, sign in (("crest", np.argmax, 1.0), ("trough", np.argmin, -1.0)):
+        i_ref = np.array([sl.start + pick(rc[sl]) for sl in segs], dtype=int)
+        i_sim = np.array([sl.start + pick(sc[sl]) for sl in segs], dtype=int)
+        out[side] = {
+            "t0": t0,
+            "ref": sign * rc[i_ref],
+            "sim": sign * sc[i_sim],
+            "t_ref": t[i_ref],
+            "t_sim": t[i_sim],
+            "y_ref": y_ref[i_ref],
+            "y_sim": y_sim[i_sim],
+        }
+    return out
+
+
+def _peak_scalars(pairs: dict, tag: str) -> dict:
+    """Statistics of the per-peak errors e_i = p_sim,i - p_ref,i, and
+    nrmse_peak_true = sqrt(mean(e^2)) / sqrt(mean(p_ref^2))."""
+    m = {}
+    for side, pk in pairs.items():
+        p_ref, p_sim = pk["ref"], pk["sim"]
+        e = p_sim - p_ref
+        m[f"peak_{side}_error_mean_{tag}"] = float(np.mean(e))
+        m[f"peak_{side}_error_std_{tag}"] = float(np.std(e))
+        m[f"peak_{side}_error_var_{tag}"] = float(np.var(e))
+        m[f"peak_{side}_error_min_{tag}"] = float(np.min(e))
+        m[f"peak_{side}_error_max_{tag}"] = float(np.max(e))
+        m[f"nrmse_peak_true_{side}_{tag}"] = float(
+            np.sqrt(np.mean(e**2)) / np.sqrt(np.mean(p_ref**2))
+        )
+    return m
+
+
+def _welch(y: np.ndarray, t: np.ndarray) -> tuple:
+    """One-sided Welch PSD on angular frequency: (w [rad/s], S [unit^2 s/rad])."""
+    dt = float(np.mean(np.diff(t)))
+    nper = min(len(y), int(round(WELCH_SEGMENT_S / dt)))
+    f, S = welch(y, fs=1.0 / dt, nperseg=nper)
+    return 2 * np.pi * f, S / (2 * np.pi)
 
 
 def _corr_arrays(y_sim: np.ndarray, y_ref: np.ndarray, t_ref: np.ndarray) -> tuple:
@@ -161,15 +232,6 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
         m[f"error_min_{tag}"] = float(np.min(ys) - np.min(yr))
         m[f"error_max_{tag}"] = float(np.max(ys) - np.max(yr))
 
-    # peak errors
-    for tag, ys, yr in [
-        ("x", x_sim, x_ref),
-        ("xdot", xdot_sim, xdot_ref),
-        ("f_pto", F_sim, F_ref),
-        ("P_abs", P_sim, P_ref),
-    ]:
-        m[f"peak_error_{tag}"] = _peak_error(ys, yr)
-
     # computational time ratio (physical time / wall-clock time), computed by
     # run_validate and stored in the simrun CSV
     m["time_ratio"] = float(_column(simrun.dataset, "time_ratio")[0])
@@ -186,6 +248,8 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
         m[f"dist_mae_{tag}"] = float(np.mean(np.abs(err)))
         m[f"dist_std_{tag}"] = float(np.std(err))
         m[f"dist_var_{tag}"] = float(np.var(err))
+        m[f"dist_min_error_{tag}"] = float(np.min(err))
+        m[f"dist_max_error_{tag}"] = float(np.max(err))
 
     # cross-correlation scalars
     for tag, ys, yr in [("x", x_sim, x_ref), ("xdot", xdot_sim, xdot_ref)]:
@@ -246,7 +310,14 @@ class Metric:
                 f
                 for f in sorted(metric_dir.glob("*.csv"))
                 if not f.stem.startswith(
-                    ("cross_corr_", "inst_phase_", "model_stats", "model_summary")
+                    (
+                        "cross_corr_",
+                        "inst_phase_",
+                        "spectrum_",
+                        "peaks_",
+                        "model_stats",
+                        "model_summary",
+                    )
                 )
             ]
             prefix_len = 0
@@ -317,11 +388,39 @@ class Metric:
                 except Exception as e:
                     log.warning("Metric.load: could not read %s: %s", phase_path, e)
 
+            # Welch spectra
+            spec_data, spec_ref = {}, {}
+            spec_path = metric_dir / f"spectrum_{group}.csv"
+            if spec_path.exists():
+                try:
+                    df_w = pd.read_csv(spec_path)
+                    w = df_w["w"].to_numpy()
+                    spec_ref = {
+                        "w": w,
+                        "x": df_w["ref_x"].to_numpy(),
+                        "xdot": df_w["ref_xdot"].to_numpy(),
+                    }
+                    for cx in [
+                        c
+                        for c in df_w.columns
+                        if c.endswith("_x") and not c.startswith("ref_")
+                    ]:
+                        mname = cx[:-2]
+                        spec_data[mname] = {
+                            "w": w,
+                            "x": df_w[cx].to_numpy(),
+                            "xdot": df_w[f"{mname}_xdot"].to_numpy(),
+                        }
+                except Exception as e:
+                    log.warning("Metric.load: could not read %s: %s", spec_path, e)
+
             results[group] = {
                 "scalars": scalars,
                 "corr": corr_data,
                 "corr_ref": corr_ref,
                 "phase": phase_data,
+                "spec": spec_data,
+                "spec_ref": spec_ref,
                 "wave_params": _wave_params_from_name(group),
             }
             log.info("Metric.load: loaded %s (%d model(s))", group, len(scalars))
@@ -354,7 +453,19 @@ class Metric:
                 "xdot": ac_xd,
             }  # single lag_s for both
 
-            scalars, corr_data, phase_data = {}, {}, {}
+            # reference spectra (same w axis for the models: same grid)
+            w_ref, Sx_ref = _welch(x_ref, t_ref)
+            _, Sxd_ref = _welch(xdot_ref, t_ref)
+            spec_ref = {"w": w_ref, "x": Sx_ref, "xdot": Sxd_ref}
+
+            # reference signals for the paired peaks (reference grid)
+            ref_sig = {
+                "x": x_ref,
+                "xdot": xdot_ref,
+                "f_pto": _trim(_get_f_pto(ref.dataset), t_full, t_s, t_e)[0],
+            }
+
+            scalars, corr_data, phase_data, spec_data, peak_data = {}, {}, {}, {}, {}
 
             for simrun in info["models"]:
                 label = simrun.label
@@ -383,6 +494,25 @@ class Metric:
                     "xdot_deg": _inst_phase_array(xdot_sim, xdot_ref),
                 }
 
+                spec_data[label] = {
+                    "w": w_ref,
+                    "x": _welch(x_sim, t_ref)[1],
+                    "xdot": _welch(xdot_sim, t_ref)[1],
+                }
+
+                # paired peaks per reference cycle, on the reference grid, so
+                # every model uses the same cycles (vectors in peaks_<group>.csv)
+                sim_sig = {
+                    "x": x_sim,
+                    "xdot": xdot_sim,
+                    "f_pto": _on(simrun, _get_f_pto(simrun.dataset), t_ref),
+                }
+                peak_data[label] = {}
+                for tag in PEAK_SIGNALS:
+                    pairs = _paired_peaks(sim_sig[tag], ref_sig[tag], t_ref)
+                    peak_data[label][tag] = pairs
+                    scalars[label].update(_peak_scalars(pairs, tag))
+
             # extract wave params from the reference DataHandle
             wp = None
             if (
@@ -406,6 +536,9 @@ class Metric:
                 "corr": corr_data,
                 "corr_ref": corr_ref,
                 "phase": phase_data,
+                "spec": spec_data,
+                "spec_ref": spec_ref,
+                "peaks": peak_data,
                 "wave_params": wp,
             }
             log.info("Metrics computed: %s  (%d model(s))", group, len(scalars))
@@ -473,6 +606,52 @@ class Metric:
                     log.info("Saved: inst_phase_%s.csv", sg)
                 except Exception as e:
                     log.error("Could not save inst_phase CSV for %s: %s", group, e)
+
+            # paired peaks CSV (long format: one row per reference peak)
+            if data.get("peaks"):
+                try:
+                    first = next(iter(data["peaks"].values()))
+                    frames = []
+                    for tag, sides in first.items():
+                        for side, pk in sides.items():
+                            df_k = pd.DataFrame(
+                                {
+                                    "t": pk["t0"],
+                                    "signal": tag,
+                                    "side": side,
+                                    "ref_t": pk["t_ref"],
+                                    "ref": pk["ref"],
+                                }
+                            )
+                            for label, d in data["peaks"].items():
+                                sl = _safe(label)[:30]
+                                pm = d[tag][side]
+                                df_k[f"{sl}_t"] = pm["t_sim"]
+                                df_k[sl] = pm["sim"]
+                                df_k[f"{sl}_error"] = pm["sim"] - pk["ref"]
+                            frames.append(df_k)
+                    pd.concat(frames, ignore_index=True).to_csv(
+                        metric_dir / f"peaks_{sg}.csv", index=False
+                    )
+                    log.info("Saved: peaks_%s.csv", sg)
+                except Exception as e:
+                    log.error("Could not save peaks CSV for %s: %s", group, e)
+
+            # Welch spectra CSV
+            if data.get("spec"):
+                try:
+                    sr = data["spec_ref"]
+                    df_w = pd.DataFrame(
+                        {"w": sr["w"], "ref_x": sr["x"], "ref_xdot": sr["xdot"]}
+                    )
+                    for label, d in data["spec"].items():
+                        sl = _safe(label)[:30]
+                        df_w[f"{sl}_x"] = d["x"]
+                        df_w[f"{sl}_xdot"] = d["xdot"]
+                    df_w.to_csv(metric_dir / f"spectrum_{sg}.csv", index=False)
+                    log.info("Saved: spectrum_%s.csv", sg)
+                except Exception as e:
+                    log.error("Could not save spectrum CSV for %s: %s", group, e)
 
         # model_stats CSV: rows=models, cols={metric}_{stat}
         if all_scalars:
@@ -543,6 +722,138 @@ class Metric:
 
         plt.tight_layout()
         Plotter._save(fig, plots_dir, "metric", "cross_corr")
+
+    @staticmethod
+    def plot_spectrum(metric_results: dict, plots_dir: Path):
+        """
+        Welch spectra of x and xdot: all cases in one figure (cases x 2),
+        reference in black, models overlaid, linear scale. x axis up to 4
+        times the reference peak frequency of x.
+        """
+        groups = [g for g, d in metric_results.items() if d.get("spec")]
+        if not groups:
+            return
+
+        n = len(groups)
+        fig, axes = plt.subplots(n, 2, figsize=(14, max(3, 4 * n)), squeeze=False)
+        units = {"x": "m^2 s/rad", "xdot": "m^2/s/rad"}
+        for row, group in enumerate(groups):
+            data = metric_results[group]
+            sr = data["spec_ref"]
+            w_max = 4 * sr["w"][np.argmax(sr["x"])]
+            for col, var in enumerate(("x", "xdot")):
+                ax = axes[row, col]
+                ax.plot(sr["w"], sr[var], color="k", lw=1.5, label="ref")
+                for label, d in data["spec"].items():
+                    ax.plot(d["w"], d[var], label=label[:30], alpha=0.8)
+                ax.set_xlim(0, w_max)
+                ax.set_ylim(bottom=0)
+                ax.set_xlabel("ω [rad/s]")
+                ax.set_ylabel(f"S_{var} [{units[var]}]")
+                ax.set_title(f"{var} — {group}", fontsize=9)
+                ax.legend(fontsize=7)
+                ax.grid(True, alpha=0.4)
+
+        fig.suptitle(f"Welch spectra (segment {WELCH_SEGMENT_S:.0f} s)")
+        plt.tight_layout()
+        Plotter._save(fig, plots_dir, "metric", "spectrum")
+
+    @staticmethod
+    def plot_stat_case(metric_results: dict, plots_dir: Path):
+        """
+        Statistics of the error vectors WITHIN each case (physical units):
+        one subplot per error vector, x axis = cases, one bar per model:
+        mean line, +-std band, min/max whiskers (as plot_stat, which shows the
+        statistics ACROSS cases). Vectors: point-by-point error sim - ref of x
+        and xdot, per-peak errors (crest, trough) of x and xdot.
+        """
+        specs = [
+            ("x error", "dist_{}_x", "m"),
+            ("xdot error", "dist_{}_xdot", "m/s"),
+            ("x crest peak error", "peak_crest_error_{}_x", "m"),
+            ("x trough peak error", "peak_trough_error_{}_x", "m"),
+            ("xdot crest peak error", "peak_crest_error_{}_xdot", "m/s"),
+            ("xdot trough peak error", "peak_trough_error_{}_xdot", "m/s"),
+        ]
+
+        # dist_* keys: mean -> dist_mean_error, std -> dist_std, min/max -> dist_min_error/dist_max_error
+        def _key(pattern, stat):
+            if pattern.startswith("dist_"):
+                stat = {
+                    "mean": "mean_error",
+                    "std": "std",
+                    "min": "min_error",
+                    "max": "max_error",
+                }[stat]
+            return pattern.format(stat)
+
+        groups = list(metric_results.keys())
+        models = sorted({l for d in metric_results.values() for l in d["scalars"]})
+        if not groups or not models:
+            return
+        colors = plt.cm.tab10(np.linspace(0, 1, len(models)))
+        width = 0.8 / max(len(models), 1)
+        xg = np.arange(len(groups))
+
+        def _short(g):
+            hs_te = [p for p in g.split("_") if p.startswith(("Hs", "Te"))]
+            return "_".join(hs_te) if hs_te else g[:15]
+
+        ncols = 2
+        nrows = (len(specs) + 1) // 2
+        fig, axes = plt.subplots(
+            nrows,
+            ncols,
+            figsize=(min(20, max(10, 0.9 * len(groups) * len(models))), 3.6 * nrows),
+            squeeze=False,
+        )
+        for i, (title, pattern, unit) in enumerate(specs):
+            ax = axes[i // ncols][i % ncols]
+            for k, model in enumerate(models):
+                c = colors[k]
+                for j, g in enumerate(groups):
+                    sc = metric_results[g]["scalars"].get(model, {})
+                    mean, std, mn, mx = (
+                        sc.get(_key(pattern, st), np.nan)
+                        for st in ("mean", "std", "min", "max")
+                    )
+                    if not np.isfinite(mean):
+                        continue
+                    x = xg[j] + (k - (len(models) - 1) / 2) * width
+                    ax.bar(
+                        x,
+                        2 * std,
+                        bottom=mean - std,
+                        width=width * 0.8,
+                        color=c,
+                        alpha=0.35,
+                        label=model if (i, j) == (0, 0) else "_",
+                    )
+                    ax.hlines(
+                        mean,
+                        x - width * 0.4,
+                        x + width * 0.4,
+                        color=c,
+                        lw=2.5,
+                        zorder=5,
+                    )
+                    ax.vlines(x, mn, mx, color=c, lw=1.2, zorder=4)
+                    cap = width * 0.15
+                    ax.hlines([mn, mx], x - cap, x + cap, color=c, lw=1.5, zorder=4)
+            ax.axhline(0, color="k", lw=0.6)
+            ax.set_xticks(xg)
+            ax.set_xticklabels([_short(g) for g in groups], rotation=30, ha="right")
+            ax.set_ylabel(f"[{unit}]")
+            ax.set_title(title, fontsize=9)
+            ax.grid(axis="y", alpha=0.4)
+        for i in range(len(specs), nrows * ncols):
+            axes[i // ncols][i % ncols].set_visible(False)
+        axes[0, 0].legend(fontsize=7)
+        fig.suptitle(
+            "Error statistics within each case  —  line=mean  |  band=±std  |  whiskers=min/max"
+        )
+        plt.tight_layout()
+        Plotter._save(fig, plots_dir, "metric", "stat_case")
 
     @staticmethod
     def plot_phase_rose(metric_results: dict, plots_dir: Path):
@@ -653,7 +964,9 @@ class Metric:
             )
 
     @staticmethod
-    def plot_stat(metric_results: dict, plots_dir: Path, metrics: list):
+    def plot_stat(
+        metric_results: dict, plots_dir: Path, metrics: list, group: str = ""
+    ):
         """
         One subplot per metric. X axis = models.
         Layout: mean horizontal line, ±std bar centered on mean (not from 0),
@@ -722,7 +1035,7 @@ class Metric:
             ax.set_xticks(range(len(model_labels)))
             ax.set_xticklabels([l[:15] for l in model_labels], rotation=30, ha="right")
             ax.set_title(metric, fontsize=8)
-            ax.set_ylim(bottom=0)
+            ax.axhline(0, color="k", lw=0.6)
             ax.grid(axis="y", alpha=0.4)
 
         axes[0, 0].legend(fontsize=7)
@@ -730,13 +1043,15 @@ class Metric:
             axes[idx // ncols][idx % ncols].set_visible(False)
 
         fig.suptitle(
-            "Metric statistics  —  line=mean  |  band=±std  |  whiskers=min/max"
+            f"Metric statistics {group}  —  line=mean  |  band=±std  |  whiskers=min/max"
         )
         plt.tight_layout()
-        Plotter._save(fig, plots_dir, "metric", "stat")
+        Plotter._save(fig, plots_dir, "metric", f"stat_{group}" if group else "stat")
 
     @staticmethod
-    def plot_scalar(metric_results: dict, plots_dir: Path, metrics: list):
+    def plot_scalar(
+        metric_results: dict, plots_dir: Path, metrics: list, group: str = ""
+    ):
         """
         One subplot per metric. X axis = sea states. Bars = models.
         """
@@ -810,14 +1125,16 @@ class Metric:
         for idx in range(n, nrows * ncols):
             axes[idx // ncols][idx % ncols].set_visible(False)
 
-        fig.suptitle("Scalar metrics per sea state")
+        fig.suptitle(f"Scalar metrics per sea state {group}")
         plt.tight_layout()
-        Plotter._save(fig, plots_dir, "metric", "scalar")
+        Plotter._save(
+            fig, plots_dir, "metric", f"scalar_{group}" if group else "scalar"
+        )
 
     @staticmethod
     def plot_all(metric_results: dict, plots_dir: Path, cfg=True):
         """
-        Run every metric plot with default metric set.
+        Run every metric plot (scalar metrics: _DEFAULT_METRICS).
         Called when plot_options contains "metrics": true.
         cfg=False is a no-op.
         """
@@ -825,9 +1142,11 @@ class Metric:
             return
         Metric.plot_corr(metric_results, plots_dir)
         Metric.plot_phase_rose(metric_results, plots_dir)
+        Metric.plot_spectrum(metric_results, plots_dir)
         Metric.plot_grid(metric_results, plots_dir, _DEFAULT_METRICS)
         Metric.plot_stat(metric_results, plots_dir, _DEFAULT_METRICS)
         Metric.plot_scalar(metric_results, plots_dir, _DEFAULT_METRICS)
+        Metric.plot_stat_case(metric_results, plots_dir)
 
     PLOT_DISPATCH = {
         "metrics": plot_all.__func__,

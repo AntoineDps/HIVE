@@ -65,10 +65,10 @@ A model reference is needed for synthetic waves (no CFD data) and for wave-only 
 
 | Key | Type | Description |
 |---|---|---|
-| `"states"` | `bool` | Time series of displacement \(x\) and velocity \(\dot{x}\) |
+| `"states"` | `bool` | Time series of displacement \(x\) and velocity \(\dot{x}\) (and η, PTO force, power). The x figure also shows the identified peaks of the [peak metrics](metric.md#peak-metrics) |
 | `"forces"` | `bool` | Time series of the force role columns, with the CFD `fhyd_cfd` overlaid on `F_hyd` |
 | `"variable"` | `list[str]` | One time series plot per named column (a sub-list overlays its columns on one figure). `[]` for none |
-| `"metrics"` | `bool` | Metric plots with the default metric set (see [Metric](metric.md)) |
+| `"metrics"` | `bool` | Metric plots: scalar, statistics and Te × Hs maps of the plotted metrics, peak error spread, cross-correlation, phase rose, spectra (see [Metric](metric.md#plotted-metrics)) |
 
 ---
 
@@ -90,3 +90,5 @@ out/validated_case/<validated_case>/
 
 See [Metric](metric.md) for the metric definitions and file contents.
 
+!!! note
+    All figures are kept open and shown at the end. With many long cases (e.g. the 15 empty basin cases of 1200–2800 s), turn off the time series plots to limit memory use.

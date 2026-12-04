@@ -1,0 +1,137 @@
+[33mcommit a0765805552682f6f753bc04bbe0842b1703cd8e[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mPIopt[m[33m)[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Fri Nov 13 13:38:02 2026 +0100
+
+    PI gain test, doc
+
+[33mcommit 5e2860d3d02e4a3c9c5c09acc0280bac1b029406[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Fri Nov 6 15:34:12 2026 +0100
+
+    documentation
+
+[33mcommit d02d720e3ece4da9cdb23d858de248ad4d7f15f7[m[33m ([m[1;32mmain[m[33m, [m[1;32mFKnl[m[33m)[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Wed Nov 4 15:26:15 2026 +0100
+
+    test 2/2
+
+[33mcommit 8de42a4425dbe929093d27baeffceab14b9086f4[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Thu Oct 29 19:54:52 2026 +0100
+
+    test 2/3 + small but important fixes
+
+[33mcommit d87a443481816a4905e8af1e29c938f54c6d4c35[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Oct 27 19:23:56 2026 +0100
+
+    test 1/2
+
+[33mcommit b1106c361109d46ea50884df9d35b1ca7219392f[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Oct 27 11:09:12 2026 +0100
+
+    diffraction
+
+[33mcommit 6eb36045cdf977d90c569d66c890f9c24649710c[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Oct 20 17:08:41 2026 +0200
+
+    debug done
+
+[33mcommit 82aa2457d9f08a7fe0ce4692d7d54cf66d17f891[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Wed Oct 14 01:38:00 2026 +0200
+
+    documentation
+
+[33mcommit 123e8d95dae4a6fcee7630ba4cc73db3ebd6a42f[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Fri Oct 9 13:22:46 2026 +0200
+
+    main
+
+[33mcommit 325e0f43b6dfef6cff60f1f077fc49c6a1dd7770[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Oct 6 14:24:22 2026 +0200
+
+    doc
+
+[33mcommit cf69f7bcec98eda1f2508fab1e3d77ae7ccf7447[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Oct 6 00:19:02 2026 +0200
+
+    doc
+
+[33mcommit f615be818422f03043a957a5f7dbe99525a7df15[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Mon Aug 3 18:19:41 2026 +0200
+
+    si (not tested because of lack of data)
+
+[33mcommit c77ba97e923d44c8f2535432607f5656fc2b30be[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Thu Jul 23 10:39:49 2026 +0200
+
+    metric is done!
+
+[33mcommit a6462aedc773040ab9e973eca18b10c3855428fd[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Jul 21 17:57:53 2026 +0200
+
+    added test cases
+
+[33mcommit 0004000ebfb40e94e46615b99c43545d92320738[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Tue Jul 21 16:13:54 2026 +0200
+
+    metric and other bugs
+
+[33mcommit c6e3c75ff5b0e10bb65c12338a738a1164dfa723[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Wed Jul 15 16:24:42 2026 +0200
+
+    problem chosen variable
+
+[33mcommit 558b4289661c440e24f38f633e966b8de756e2b7[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Wed Jul 15 09:38:44 2026 +0200
+
+    PI gains
+
+[33mcommit 532c502ae9252e3893766813da18f6bd6f0c0416[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Mon Jul 13 20:15:56 2026 +0200
+
+    viscous damping optimization almost done
+
+[33mcommit 6c156bfe33af25f25d402b0628f816233bea6202[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Sat Jun 27 23:50:22 2026 +0200
+
+    hydrosphere for meshgeneration
+
+[33mcommit c522ad9e571c24fd5e86150298a94aa9860756b8[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Sat Jun 27 11:32:43 2026 +0200
+
+    minor debug on input json file
+
+[33mcommit 650591a3802462675211e160d0fd74b1e3e159bd[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Sat Jun 27 11:13:27 2026 +0200
+
+    file name
+
+[33mcommit 329b50cd7c2193aa62d0323db20f1f2ea498e655[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Sat Jun 27 10:50:18 2026 +0200
+
+    run_validate, ready for FK
+
+[33mcommit aebd5416d8445d5621b161251c942b97850ca013[m
+Author: AntoineDps <antoin.dupuis@gmail.com>
+Date:   Fri Jun 19 14:26:58 2026 +0200
+
+    setup git

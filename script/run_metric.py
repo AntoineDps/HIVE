@@ -483,7 +483,11 @@ def run_plots(
             log.info("  plot [%s]: %s", sname, plot_name)
             try:
                 fn = PLOT_DISPATCH[plot_name]
-                if isinstance(active, bool):
+                if plot_name == "states":
+                    # x figure with the identified peaks of the metric
+                    peaks = metric_results.get(group, {}).get("peaks")
+                    fn(objs, save_path=plots_dir, name=sname, peaks=peaks)
+                elif isinstance(active, bool):
                     fn(objs, save_path=plots_dir, name=sname)
                 else:
                     fn(objs, active, save_path=plots_dir, name=sname)

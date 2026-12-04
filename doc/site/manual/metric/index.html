@@ -737,6 +737,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#comparison-grid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparison grid
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#scalar-metrics" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -748,10 +759,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#default-metric-set" class="md-nav__link">
+  <a href="#peak-metrics" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Default metric set
+        Peak metrics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plotted-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plotted metrics
       
     </span>
   </a>
@@ -1083,8 +1105,10 @@
 
 <h1 id="metric">Metric<a class="headerlink" href="#metric" title="Permanent link">&para;</a></h1>
 <p>Metrics computed by <a href="../run_metric/">run_metric</a> for every model against the reference (CFD case or reference model), per case.</p>
-<h2 id="scalar-metrics">Scalar metrics<a class="headerlink" href="#scalar-metrics" title="Permanent link">&para;</a></h2>
+<h2 id="comparison-grid">Comparison grid<a class="headerlink" href="#comparison-grid" title="Permanent link">&para;</a></h2>
 <p>The scalar metrics are computed on the coarser of the model and reference time grids, within the valid window and the span of both runs. On nested grids (e.g. dt 0.2 vs 0.01) the finer run is then sampled exactly, without interpolation error. The cross-correlation and phase curves stay on the reference grid.</p>
+<hr />
+<h2 id="scalar-metrics">Scalar metrics<a class="headerlink" href="#scalar-metrics" title="Permanent link">&para;</a></h2>
 <p><code>{tag}</code> is one of <code>x</code>, <code>xdot</code>, <code>f_pto</code>, <code>P_abs</code> unless noted. <code>f_pto</code> is the <code>fpto</code> column and <code>P_abs</code> the <code>Pabs</code> column of each run (each run with its own PTO).</p>
 <table>
 <thead>
@@ -1124,12 +1148,6 @@
 <td><code>error_max_{tag}</code></td>
 <td>f_pto, P_abs</td>
 <td><code>max(sim) − max(ref)</code></td>
-<td>same as signal</td>
-</tr>
-<tr>
-<td><code>peak_error_{tag}</code></td>
-<td>x, xdot, f_pto, P_abs</td>
-<td>Mean positive-peak value of sim minus mean positive-peak value of ref</td>
 <td>same as signal</td>
 </tr>
 <tr>
@@ -1181,6 +1199,30 @@
 <td>deg</td>
 </tr>
 <tr>
+<td><code>peak13_{side}_error_{tag}</code></td>
+<td>crest, trough: x, xdot, f_pto · crest: P_abs</td>
+<td><span class="arithmatex">\(A_{1/3,sim} - A_{1/3,ref}\)</span>, significant peak (see <a href="#peak-metrics">Peak metrics</a>)</td>
+<td>same as signal</td>
+</tr>
+<tr>
+<td><code>peak13_{side}_rel_error_{tag}</code></td>
+<td>same</td>
+<td><span class="arithmatex">\((A_{1/3,sim} - A_{1/3,ref}) / A_{1/3,ref}\)</span></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>peakmax_{side}_error_{tag}</code></td>
+<td>same</td>
+<td><span class="arithmatex">\(A_{max,sim} - A_{max,ref}\)</span>, largest per-cycle peak</td>
+<td>same as signal</td>
+</tr>
+<tr>
+<td><code>peakmax_{side}_rel_error_{tag}</code></td>
+<td>same</td>
+<td><span class="arithmatex">\((A_{max,sim} - A_{max,ref}) / A_{max,ref}\)</span></td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>time_ratio</code></td>
 <td>—</td>
 <td><code>physical_duration / wall_clock_time</code> — solver speed relative to real time</td>
@@ -1190,15 +1232,49 @@
 </table>
 <p>Saved per case to <code>metric/scalar_&lt;group&gt;.csv</code>, rows = models.</p>
 <hr />
-<h2 id="default-metric-set">Default metric set<a class="headerlink" href="#default-metric-set" title="Permanent link">&para;</a></h2>
-<p>Plotted with <code>"metrics": true</code> in <code>plot_options</code>:</p>
-<div class="highlight"><pre><span></span><code>nrmse_range_x
-nrmse_range_xdot
-nrmse_range_f_pto
-nrmse_range_P_abs
-rel_error_mean_P_abs
-time_ratio
-</code></pre></div>
+<h2 id="peak-metrics">Peak metrics<a class="headerlink" href="#peak-metrics" title="Permanent link">&para;</a></h2>
+<p>Each run (model and reference) is split into cycles between the zero up-crossings of its mean-removed signal <span class="arithmatex">\(y - \bar{y}\)</span>, with its own cycles (sim and ref peaks are not paired, their statistics are compared). One peak per cycle:</p>
+<ul>
+<li><strong>crest</strong>: <span class="arithmatex">\(\max(y - \bar{y})\)</span> over the cycle</li>
+<li><strong>trough</strong>: <span class="arithmatex">\(-\min(y - \bar{y})\)</span> over the cycle (positive magnitude)</li>
+<li><code>P_abs</code> (mostly positive, not oscillating around its mean): crest = <span class="arithmatex">\(\max(P)\)</span> over the cycle, no trough</li>
+</ul>
+<p>From the per-cycle peaks of each side:</p>
+<ul>
+<li><span class="arithmatex">\(A_{1/3}\)</span>, <strong>significant peak</strong>: mean of the highest third (statistical, equivalent of <span class="arithmatex">\(H_s\)</span>)</li>
+<li><span class="arithmatex">\(A_{max}\)</span>, <strong>maximum</strong>: the largest per-cycle peak (absolute)</li>
+</ul>
+<p>Crest and trough are separate because the response is asymmetric for nonlinear models (sphere restoring force, reactive PTO). Each metric is one value per model and sea state; the values across sea states are summarised in <code>model_stats.csv</code>.</p>
+<hr />
+<h2 id="plotted-metrics">Plotted metrics<a class="headerlink" href="#plotted-metrics" title="Permanent link">&para;</a></h2>
+<p>Plotted with <code>"metrics": true</code> in <code>plot_options</code>. The groups are fixed. Per group: <code>metric_scalar_&lt;group&gt;</code> (bars per sea state and model) and <code>metric_stat_&lt;group&gt;</code> (statistics across sea states: mean, ±std, min/max). Per metric: <code>metric_grid_&lt;metric&gt;</code> (Te × Hs map, one subplot per model). Plus <code>metric_cross_corr</code> and <code>metric_phase_rose</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Metrics</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>accuracy</code></td>
+<td><code>nrmse_true_x</code>, <code>nrmse_true_xdot</code>, <code>nrmse_true_f_pto</code>, <code>nrmse_true_P_abs</code>, <code>rel_error_mean_P_abs</code>, <code>time_ratio</code></td>
+</tr>
+<tr>
+<td><code>phase</code></td>
+<td><code>phase_lag_s_x</code>, <code>corr_peak_x</code>, <code>phase_lag_s_xdot</code>, <code>corr_peak_xdot</code>, <code>phase_mean_deg_x</code>, <code>phase_std_deg_x</code></td>
+</tr>
+<tr>
+<td><code>peak_x</code>, <code>peak_xdot</code>, <code>peak_f_pto</code></td>
+<td><code>peak13</code> and <code>peakmax</code>, crest and trough, absolute and relative error (8 each)</td>
+</tr>
+<tr>
+<td><code>peak_P_abs</code></td>
+<td><code>peak13</code> and <code>peakmax</code>, crest, absolute and relative error (4)</td>
+</tr>
+</tbody>
+</table>
+<p>The other metrics are in the CSVs only.</p>
 <hr />
 <h2 id="statistical-summary-model_statscsv">Statistical summary (<code>model_stats.csv</code>)<a class="headerlink" href="#statistical-summary-model_statscsv" title="Permanent link">&para;</a></h2>
 <p>After all cases are computed, every scalar metric above is aggregated across cases per model. Four summary columns are written for each metric key:</p>
@@ -1256,12 +1332,10 @@ time_ratio
 </table>
 <hr />
 <h2 id="notes">Notes<a class="headerlink" href="#notes" title="Permanent link">&para;</a></h2>
-<p><strong><code>nrmse_range</code> vs <code>nrmse_true</code></strong>: range-normalised NRMSE is the default because it is bounded and insensitive to DC offset. True-normalised collapses when the reference RMS is small (near-zero mean signals) — avoid it for <code>P_abs</code>.</p>
+<p><strong><code>nrmse_range</code> vs <code>nrmse_true</code></strong>: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x, ẋ, <code>f_pto</code> and <code>P_abs</code> here.</p>
 <p><strong><code>time_ratio</code></strong>: values &gt; 1 mean the solver runs faster than real time. Read from the <code>time_ratio</code> column written by <code>run_validate</code>.</p>
-<p><strong><code>peak_error</code></strong>: uses <code>scipy.find_peaks</code> on the raw (un-smoothed) signal. Unreliable for irregular wave cases with many small peaks — treat as indicative only.</p>
 <p><strong><code>phase_lag_s</code> / <code>corr_peak</code></strong>: computed from normalised cross-correlation over the full clipped window. Phase lag is positive when the model leads the reference.</p>
 <p><strong><code>phase_mean_deg</code> / <code>phase_std_deg</code></strong>: Hilbert-transform-based instantaneous phase difference. Meaningful only for near-monochromatic signals (regular waves); interpret with caution for irregular seas.</p>
-<p>!! structure !! nrmse_true !! peak error find peaks !! plot not default metric?</p>
 
 
 
