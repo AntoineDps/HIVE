@@ -1,0 +1,68 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "PowerShell(git status:*)",
+      "PowerShell(git diff:*)",
+      "PowerShell(git log:*)",
+      "PowerShell(git show:*)",
+      "PowerShell(git branch:*)",
+      "Bash(conda run -n surrogate python -m script.run_validate:*)",
+      "Bash(conda run -n surrogate python -m script.run_metric:*)",
+      "Bash(conda run -n surrogate python -m script.run_identify:*)",
+      "Bash(conda run -n surrogate mkdocs build:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "PowerShell(git add:*)",
+      "PowerShell(git commit:*)"
+    ],
+    "ask": [
+      "Bash(git checkout:*)",
+      "Bash(git switch:*)",
+      "Bash(git merge:*)",
+      "Bash(git rebase:*)",
+      "PowerShell(git checkout:*)",
+      "PowerShell(git switch:*)",
+      "Bash(conda run -n surrogate python -m script.run_handle_data:*)",
+      "Bash(conda run -n surrogate mkdocs gh-deploy:*)"
+    ],
+    "deny": [
+      "Edit(data/**)",
+      "Write(data/**)",
+      "NotebookEdit(data/**)",
+      "Bash(rm * data*)",
+      "Bash(rm data*)",
+      "Bash(mv * data*)",
+      "Bash(mv data*)",
+      "Bash(cp * data*)",
+      "PowerShell(Remove-Item *data*)",
+      "PowerShell(Move-Item *data*)",
+      "PowerShell(Set-Content *data*)",
+      "Bash(git push:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(git reset --hard:*)",
+      "PowerShell(git clean:*)",
+      "Edit(doc/site/**)",
+      "Write(doc/site/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_commit.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}
