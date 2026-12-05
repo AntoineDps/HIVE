@@ -470,9 +470,18 @@ def run(opt, feed, config):
                         )
 
                 costs = np.array(results_flat).reshape(n_B, n_K)
-                idx = np.unravel_index(np.nanargmax(costs), costs.shape)
-                B_opt = float(B_grid[idx[0]])
-                K_opt = float(K_grid[idx[1]])
+                if np.isfinite(costs).any():
+                    idx = np.unravel_index(np.nanargmax(costs), costs.shape)
+                    B_opt = float(B_grid[idx[0]])
+                    K_opt = float(K_grid[idx[1]])
+                else:
+                    # every grid point unstable: no optimum, keep the grid for plots
+                    log.error(
+                        "    %s  all %d grid points unstable — no optimum, case skipped",
+                        label,
+                        costs.size,
+                    )
+                    B_opt = K_opt = np.nan
                 elapsed_id = time.perf_counter() - t0
                 grids[label] = {
                     "B_grid": B_grid,
@@ -481,8 +490,11 @@ def run(opt, feed, config):
                     "B_opt": B_opt,
                     "K_opt": K_opt,
                 }
-                sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                power = _compute_power(sr, B_opt) if sr is not None else np.nan
+                if np.isfinite(B_opt):
+                    sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
+                    power = _compute_power(sr, B_opt) if sr is not None else np.nan
+                else:
+                    sr, power = None, np.nan
 
             if sr is not None:
                 # clip to valid window before storing and saving
