@@ -280,7 +280,9 @@ class SimRun:
                     s=18,
                     color=colors.get(label, "C3"),
                     zorder=7,
-                    label=f"{label.split(' | ')[0]} {side}s",
+                    # full label (model | solver): several solvers of one
+                    # model keep distinct legend entries
+                    label=f"{label} {side}s",
                 )
         ax.legend(fontsize=7)
 
