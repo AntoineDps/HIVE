@@ -31,10 +31,10 @@ from source.classes.Plotter import Plotter
 #   cross_corr_{group}.csv  — lag_s, ref_x, ref_xdot + {model}_x + {model}_xdot cols
 #   inst_phase_{group}.csv  — t + {model}_x_deg + {model}_xdot_deg
 #   spectrum_{group}.csv    — w, ref_x, ref_xdot + {model}_x + {model}_xdot
+#                             (Welch PSD [unit^2 s/rad], see _welch)
 #   peaks_{group}.csv       — t, signal, side, ref_t, ref + {model}_t + {model}
 #                             + {model}_error (one row per reference cycle peak;
 #                             t = cycle start, *_t = peak time)
-#                             (Welch PSD [unit^2 s/rad], see _welch)
 #
 # Summary CSV (model_stats.csv): rows=models, cols={metric}_{mean|std|min|max}
 #
@@ -289,163 +289,6 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
 
 class Metric:
     @staticmethod
-    def load(metric_dir: Path) -> dict:
-        """
-        Reconstruct metric_results from previously saved CSVs.
-        Used by option 4 (remake plots) — no recomputation.
-
-        Returns the same structure as compute_all().
-        """
-        metric_dir = Path(metric_dir)
-        results = {}
-
-        def _parse_float(s: str) -> float:
-            return float(s.replace("p", "."))
-
-        def _wave_params_from_name(name: str) -> dict:
-            """Extract Te, Hs from compact label e.g. Hs2p0_Te5p0_d120000_k-280000"""
-            wp = {}
-            for part in name.split("_"):
-                if part.startswith("Hs"):
-                    try:
-                        wp["Hs"] = _parse_float(part[2:])
-                    except ValueError:
-                        pass
-                elif part.startswith("Te"):
-                    try:
-                        wp["Te"] = _parse_float(part[2:])
-                    except ValueError:
-                        pass
-            return wp or None
-
-        # per-case scalar CSVs: scalar_{group}.csv
-        scalar_files = sorted(metric_dir.glob("scalar_*.csv"))
-        prefix_len = len("scalar_")
-        if not scalar_files:
-            # legacy folders (before the scalar_ prefix): unprefixed {group}.csv
-            scalar_files = [
-                f
-                for f in sorted(metric_dir.glob("*.csv"))
-                if not f.stem.startswith(
-                    (
-                        "cross_corr_",
-                        "inst_phase_",
-                        "spectrum_",
-                        "peaks_",
-                        "model_stats",
-                        "model_summary",
-                    )
-                )
-            ]
-            prefix_len = 0
-
-        for scalar_path in scalar_files:
-            group = scalar_path.stem[prefix_len:]  # e.g. Hs2p0_Te5p0_d120000_k-280000
-
-            try:
-                df_s = pd.read_csv(scalar_path, index_col="model")
-                scalars = {row: df_s.loc[row].dropna().to_dict() for row in df_s.index}
-            except Exception as e:
-                log.warning("Metric.load: could not read %s: %s", scalar_path, e)
-                continue
-
-            # cross-correlation
-            corr_data, corr_ref = {}, {}
-            corr_path = metric_dir / f"cross_corr_{group}.csv"
-            if corr_path.exists():
-                try:
-                    df_c = pd.read_csv(corr_path)
-                    if "lag_s" in df_c.columns:
-                        lag_s = df_c["lag_s"].to_numpy()
-                        corr_ref = {
-                            "lag_s": lag_s,
-                            "x": df_c.get("ref_x", pd.Series()).to_numpy(),
-                            "xdot": df_c.get("ref_xdot", pd.Series()).to_numpy(),
-                        }
-                        model_cols_x = [
-                            c
-                            for c in df_c.columns
-                            if c.endswith("_x") and not c.startswith("ref")
-                        ]
-                        model_cols_xdot = [
-                            c
-                            for c in df_c.columns
-                            if c.endswith("_xdot") and not c.startswith("ref")
-                        ]
-                        model_names = [c[:-2] for c in model_cols_x]
-                        for mname, cx, cxd in zip(
-                            model_names, model_cols_x, model_cols_xdot
-                        ):
-                            corr_data[mname] = {
-                                "lag_s": lag_s,
-                                "x": df_c[cx].to_numpy(),
-                                "xdot": df_c[cxd].to_numpy(),
-                            }
-                except Exception as e:
-                    log.warning("Metric.load: could not read %s: %s", corr_path, e)
-
-            # instantaneous phase
-            phase_data = {}
-            phase_path = metric_dir / f"inst_phase_{group}.csv"
-            if phase_path.exists():
-                try:
-                    df_p = pd.read_csv(phase_path)
-                    t_arr = (
-                        df_p["t"].to_numpy() if "t" in df_p.columns else np.array([])
-                    )
-                    x_cols = [c for c in df_p.columns if c.endswith("_x_deg")]
-                    xdot_cols = [c for c in df_p.columns if c.endswith("_xdot_deg")]
-                    for xc, xdc in zip(x_cols, xdot_cols):
-                        mname = xc[: -len("_x_deg")]
-                        phase_data[mname] = {
-                            "t": t_arr,
-                            "x_deg": df_p[xc].to_numpy(),
-                            "xdot_deg": df_p[xdc].to_numpy(),
-                        }
-                except Exception as e:
-                    log.warning("Metric.load: could not read %s: %s", phase_path, e)
-
-            # Welch spectra
-            spec_data, spec_ref = {}, {}
-            spec_path = metric_dir / f"spectrum_{group}.csv"
-            if spec_path.exists():
-                try:
-                    df_w = pd.read_csv(spec_path)
-                    w = df_w["w"].to_numpy()
-                    spec_ref = {
-                        "w": w,
-                        "x": df_w["ref_x"].to_numpy(),
-                        "xdot": df_w["ref_xdot"].to_numpy(),
-                    }
-                    for cx in [
-                        c
-                        for c in df_w.columns
-                        if c.endswith("_x") and not c.startswith("ref_")
-                    ]:
-                        mname = cx[:-2]
-                        spec_data[mname] = {
-                            "w": w,
-                            "x": df_w[cx].to_numpy(),
-                            "xdot": df_w[f"{mname}_xdot"].to_numpy(),
-                        }
-                except Exception as e:
-                    log.warning("Metric.load: could not read %s: %s", spec_path, e)
-
-            results[group] = {
-                "scalars": scalars,
-                "corr": corr_data,
-                "corr_ref": corr_ref,
-                "phase": phase_data,
-                "spec": spec_data,
-                "spec_ref": spec_ref,
-                "wave_params": _wave_params_from_name(group),
-            }
-            log.info("Metric.load: loaded %s (%d model(s))", group, len(scalars))
-
-        log.info("Metric.load: %d group(s) loaded from %s", len(results), metric_dir)
-        return results
-
-    @staticmethod
     def compute_all(groups: dict, t_warmup: float = 0.0, t_causal: float = 0.0) -> dict:
         results = {}
         for group, info in groups.items():
@@ -553,8 +396,12 @@ class Metric:
                         if "J" in ref.wave_params.columns
                         else None,
                     }
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.warning(
+                        "[%s] wave parameters unreadable (%s): case left out of the Te x Hs grid plots",
+                        group,
+                        e,
+                    )
 
             results[group] = {
                 "scalars": scalars,
@@ -579,7 +426,7 @@ class Metric:
         for group, data in metric_results.items():
             # labels are now already compact (Hs2p0_Te5p0_d...) — just safe-truncate
             sea_state = group.split(" - ", 1)[-1] if " - " in group else group
-            base = _safe(sea_state)[:55]
+            base = _safe(sea_state)[:50]
             # ensure unique filename even if two groups map to the same safe name
             count = used_names.get(base, 0)
             used_names[base] = count + 1

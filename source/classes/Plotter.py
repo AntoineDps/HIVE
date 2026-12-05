@@ -371,10 +371,16 @@ class Plotter:
         for col, label in enumerate(models):
             ax = axes[0, col]
             d = per_model[label]
+            # marker size proportional to the wave energy J (20..150), 60 if unknown
+            J = np.asarray(d.get("s", []), dtype=float)
+            if J.size == len(d["x"]) and np.isfinite(J).all() and J.max() > 0:
+                size = 20 + 130 * J / J.max()
+            else:
+                size = 60
             sc = ax.scatter(
                 d["x"],
                 d["y"],
-                s=60,
+                s=size,
                 c=d["c"],
                 cmap="viridis",
                 vmin=vmin,
