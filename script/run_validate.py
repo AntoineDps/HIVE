@@ -54,7 +54,9 @@ from source.classes.Wave import Wave
 
 # %% PRELIMINARIES
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+from source.function.log_utils import setup_logging  # noqa: E402
+
+setup_logging()  # before any capytaine import, see log_utils
 log = logging.getLogger(__name__)
 
 # %% FUNCTION AND CLASSES
