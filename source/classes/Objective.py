@@ -136,7 +136,9 @@ class Objective:
     def compute(self, simrun, ref_obj) -> float:
         """
         Evaluate objective. Returns sign * fn(simrun, ref_obj) so scipy
-        always minimises regardless of direction.
+        always minimises regardless of direction. A diverged simulation
+        (fn returns inf/NaN) always gets +inf, the worst value, whatever
+        the direction.
 
         Parameters
         ----------
@@ -144,7 +146,10 @@ class Objective:
         ref_obj : DataHandle — CFD reference for this sea state.
                   Provides reference time grid, state columns, and damping.
         """
-        return self.sign() * self.fn(simrun, ref_obj)
+        val = self.fn(simrun, ref_obj)
+        if not np.isfinite(val):
+            return np.inf
+        return self.sign() * val
 
     def label(self) -> str:
         return self.name
