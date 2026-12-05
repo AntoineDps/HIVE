@@ -8,7 +8,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from source.config import INPUT_DIR, OUT_DIR
+from source.config import INPUT_DIR, MODEL_DIR, OUT_DIR
 from source.classes.Objective import Objective
 from source.classes.DDFeed import DDFeed
 from source.classes.Optimizer import Optimizer
@@ -67,16 +67,58 @@ class IdentifyConfig:
     plot_options: dict
 
 
+CONFIG_KEYS = {
+    "scheme",
+    "waves_train",
+    "base_model",
+    "scheme_params",
+    "solver",
+    "plot_options",
+}
+SOLVER_KEYS = {"method", "dt", "interpolation"}
+
+
+def _check_keys(entry: dict, expected: set, where: str):
+    """Exactly the expected keys: an unknown or missing key is an error."""
+    unknown, missing = set(entry) - expected, expected - set(entry)
+    if unknown or missing:
+        raise ValueError(
+            f"{where}: unknown key(s) {sorted(unknown) or 'none'}, "
+            f"missing key(s) {sorted(missing) or 'none'}. Expected: {sorted(expected)}"
+        )
+
+
+def _check_base_model(name):
+    """Every scheme needs a base model: models/<name>/model.json with a hydro_sphere_pkl."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(
+            f"base_model {name!r}: run_identify needs a base model "
+            "(a folder in source/models/ containing model.json)"
+        )
+    path = MODEL_DIR / name / "model.json"
+    if not path.exists():
+        raise ValueError(f"base_model '{name}': model definition not found: {path}")
+    with open(path) as f:
+        pkl = json.load(f).get("body", {}).get("hydro_sphere_pkl")
+    if not pkl:
+        raise ValueError(
+            f"base_model '{name}': {path} has no body.hydro_sphere_pkl (BEM data required)"
+        )
+
+
 def load_config(path: Path) -> IdentifyConfig:
     with open(path) as f:
         raw = json.load(f)
+    _check_keys(raw, CONFIG_KEYS, "identify config")
+    _check_keys(raw["solver"], SOLVER_KEYS, "solver")
+    _check_base_model(raw["base_model"])
     return IdentifyConfig(
         scheme=raw["scheme"],
         waves_train=raw["waves_train"],
         base_model=raw["base_model"],
-        scheme_params=raw.get("scheme_params", {}),
-        solver=raw.get("solver", {"method": "RK4", "dt": 0.05, "interpolation": {}}),
-        plot_options=raw.get("plot_options", {}),
+        scheme_params=raw["scheme_params"],
+        solver=raw["solver"],
+        plot_options=raw["plot_options"],
     )
 
 

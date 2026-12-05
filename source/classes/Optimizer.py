@@ -42,21 +42,15 @@ class Optimizer:
         self._mod = scheme_module
         self.scheme = scheme_module.__name__.split(".")[-1]
         self.solver_cfg = solver_cfg
-        if base_model and base_model.lower() not in ("none", ""):
-            self.model_def, self.hydro_sphere = self.load_base_model(base_model)
-        else:
-            self.model_def, self.hydro_sphere = {}, None
-            log.info("No base model specified — physics simulation disabled.")
+        # a base model with BEM data is required (checked in run_identify.load_config)
+        self.model_def, self.hydro_sphere = self.load_base_model(base_model)
 
         # time margins — computed once, applied to all simulations
         from source.classes.Model import Model as _Model
 
-        if self.hydro_sphere is not None:
-            self.t_warmup, self.t_causal = _Model.compute_time_margins(
-                self.model_def, self.hydro_sphere
-            )
-        else:
-            self.t_warmup, self.t_causal = 0.0, 0.0
+        self.t_warmup, self.t_causal = _Model.compute_time_margins(
+            self.model_def, self.hydro_sphere
+        )
 
     # %% BASE MODEL LOADING
 
