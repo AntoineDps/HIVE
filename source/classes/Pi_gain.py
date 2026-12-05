@@ -76,12 +76,19 @@ def _make_early_stop(r: float):
     return fn
 
 
-def _compute_power(simrun, B_pto: float) -> float:
-    """Mean absorbed power: P_abs = B_pto * xdot^2."""
+def _compute_power(simrun, B_pto: float, t_warmup: float = 0.0, t_causal: float = 0.0) -> float:
+    """Mean absorbed power P_abs = B_pto * xdot^2 over the valid window:
+    the first t_warmup and last t_causal seconds (radiation / excitation IRF
+    margins) are excluded, as in the saved, clipped time series.
+    Divergence is checked on the whole run."""
     xdot = simrun.dataset["xdot"].to_numpy()
     if not (np.all(np.isfinite(xdot)) and np.max(np.abs(xdot)) < 1e4):
         return -np.inf
-    return float(np.mean(B_pto * xdot**2))
+    t = simrun.dataset["t"].to_numpy()
+    mask = (t >= t[0] + t_warmup) & (t <= t[-1] - t_causal)
+    if not mask.any():
+        return np.nan
+    return float(np.mean(B_pto * xdot[mask] ** 2))
 
 
 def _eval_grid_point(
@@ -94,6 +101,8 @@ def _eval_grid_point(
     interp_cfg: dict,
     stab_r: float,
     stab_on: bool,
+    t_warmup: float = 0.0,
+    t_causal: float = 0.0,
 ) -> float:
     """
     Module-level worker for parallel grid search. Must be picklable — no
@@ -131,7 +140,7 @@ def _eval_grid_point(
     expected = int(round((eta_t[-1] - eta_t[0]) / solver_cfg["dt"])) + 1
     if len(sr.dataset) < expected * 0.5:
         return np.nan
-    return _compute_power(sr, B)
+    return _compute_power(sr, B, t_warmup, t_causal)
 
 
 # %% ANALYTICAL GAINS
@@ -330,6 +339,13 @@ def run(opt, feed, config):
     objective = Objective.from_dict(
         sp.get("objective", {"name": "mean_P_abs", "direction": "maximize"})
     )
+    if (objective.name, objective.direction) != ("mean_P_abs", "maximize"):
+        log.warning(
+            "pi_gain only maximizes mean absorbed power: objective '%s' (%s) is "
+            "ignored for the optimisation (used as a label only)",
+            objective.name,
+            objective.direction,
+        )
 
     stab_cfg = sp.get("stability", {})
     stab_on = stab_cfg.get("enabled", False)
@@ -358,7 +374,7 @@ def run(opt, feed, config):
                 B_opt, K_opt = _analytical_gains(opt, case)
                 elapsed_id = time.perf_counter() - t0
                 sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                power = _compute_power(sr, B_opt) if sr is not None else np.nan
+                power = _compute_power(sr, B_opt, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
 
             elif method == "opt":
                 call_count = [0]
@@ -371,8 +387,9 @@ def run(opt, feed, config):
                     B, K = params
                     t_e = time.perf_counter()
                     sr_ = _run_sim_pto(opt, B, K, _case, interp_cfg, early_stop_fn)
-                    P = _compute_power(sr_, B) if sr_ is not None else np.nan
-                    val = np.inf if sr_ is None else objective.sign() * P
+                    P = _compute_power(sr_, B, opt.t_warmup, opt.t_causal) if sr_ is not None else np.nan
+                    # always maximize P (scipy minimizes -P); diverged -> +inf (worst)
+                    val = np.inf if sr_ is None or not np.isfinite(P) else -P
                     if not np.isfinite(val):
                         track["unstable"] += 1
                     elif track["best"] is None or val < track["best"][0]:
@@ -408,7 +425,7 @@ def run(opt, feed, config):
                 B_opt, K_opt = res.x
                 elapsed_id = time.perf_counter() - t0
                 sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                power = _compute_power(sr, B_opt) if sr is not None else np.nan
+                power = _compute_power(sr, B_opt, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
                 tqdm.write(
                     f"  {label}  B={B_opt:.0f} K={K_opt:.0f} "
                     f"P={power:.1f}W  ({call_count[0]} evals)"
@@ -443,6 +460,8 @@ def run(opt, feed, config):
                             interp_cfg,
                             stab_r,
                             stab_on,
+                            opt.t_warmup,
+                            opt.t_causal,
                         )
                         for B, K in pairs
                     )
@@ -460,6 +479,8 @@ def run(opt, feed, config):
                             interp_cfg,
                             stab_r,
                             stab_on,
+                            opt.t_warmup,
+                            opt.t_causal,
                         )
                         results_flat.append(P)
                         ok = [p for p in results_flat if np.isfinite(p)]
@@ -492,7 +513,7 @@ def run(opt, feed, config):
                 }
                 if np.isfinite(B_opt):
                     sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                    power = _compute_power(sr, B_opt) if sr is not None else np.nan
+                    power = _compute_power(sr, B_opt, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
                 else:
                     sr, power = None, np.nan
 
