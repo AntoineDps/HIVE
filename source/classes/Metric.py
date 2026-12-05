@@ -17,13 +17,13 @@ from source.classes.Plotter import Plotter
 # Description:     Hardcoded metric set for WEC model validation.
 #
 # Scalar metrics (per case: scalar_{group}.csv, rows=models, cols=metrics):
-#   nrmse_range / nrmse_true for x, xdot, f_pto, Pabs
+#   nrmse_range / nrmse_true for x, xdot, fpto, Pabs
 #   rel_error_mean_Pabs
-#   error_min / error_max for f_pto, Pabs
+#   error_min / error_max for fpto, Pabs
 #   peak_{side}_error_mean / _std / _var, nrmse_peak_true_{side}: side crest /
-#   trough for x, xdot, f_pto (paired peaks per reference cycle, _paired_peaks)
+#   trough for x, xdot, fpto (paired peaks per reference cycle, _paired_peaks)
 #   time_ratio
-#   dist_mean_error / dist_mae / dist_std / dist_var for x, xdot, f_pto, Pabs
+#   dist_mean_error / dist_mae / dist_std / dist_var for x, xdot, fpto, Pabs
 #   phase_lag_s / corr_peak for x, xdot
 #   phase_mean_deg / phase_std_deg for x, xdot
 #
@@ -54,7 +54,7 @@ log = logging.getLogger(__name__)
 
 # plotted metric groups (fixed): one scalar_<group> and one stat_<group> figure
 # per group, one grid_<metric> figure per metric
-PEAK_SIGNALS = ("x", "xdot", "f_pto")
+PEAK_SIGNALS = ("x", "xdot", "fpto")
 PEAK_SIDES = ("crest", "trough")
 
 # Welch spectra of x and xdot: segment length [s] (Hann window, 50 % overlap);
@@ -66,7 +66,7 @@ WELCH_SEGMENT_S = 200.0
 _DEFAULT_METRICS = [
     "nrmse_true_x",
     "nrmse_true_xdot",
-    "nrmse_true_f_pto",
+    "nrmse_true_fpto",
     "nrmse_true_Pabs",
     "rel_error_mean_Pabs",
     "time_ratio",
@@ -112,7 +112,7 @@ def _column(dataset: pd.DataFrame, col: str) -> np.ndarray:
     return dataset[col].to_numpy()
 
 
-def _get_f_pto(dataset: pd.DataFrame) -> np.ndarray:
+def _get_fpto(dataset: pd.DataFrame) -> np.ndarray:
     """PTO force: the fpto column of the run (each run's own PTO)."""
     return _column(dataset, "fpto")
 
@@ -205,12 +205,12 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
 
     x_ref = _on(ref, ref.dataset["x"].to_numpy(), t_ref)
     xdot_ref = _on(ref, ref.dataset["xdot"].to_numpy(), t_ref)
-    F_ref = _on(ref, _get_f_pto(ref.dataset), t_ref)
+    F_ref = _on(ref, _get_fpto(ref.dataset), t_ref)
     P_ref = _on(ref, _get_Pabs(ref.dataset), t_ref)
 
     x_sim = _on(simrun, simrun.dataset["x"].to_numpy(), t_ref)
     xdot_sim = _on(simrun, simrun.dataset["xdot"].to_numpy(), t_ref)
-    F_sim = _on(simrun, _get_f_pto(simrun.dataset), t_ref)
+    F_sim = _on(simrun, _get_fpto(simrun.dataset), t_ref)
     P_sim = _on(simrun, _get_Pabs(simrun.dataset), t_ref)
 
     m = {}
@@ -219,7 +219,7 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     for tag, ys, yr in [
         ("x", x_sim, x_ref),
         ("xdot", xdot_sim, xdot_ref),
-        ("f_pto", F_sim, F_ref),
+        ("fpto", F_sim, F_ref),
         ("Pabs", P_sim, P_ref),
     ]:
         m[f"nrmse_range_{tag}"] = metricError(ys, yr, "nrmse_range")
@@ -235,7 +235,7 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     )
 
     # min/max errors
-    for tag, ys, yr in [("f_pto", F_sim, F_ref), ("Pabs", P_sim, P_ref)]:
+    for tag, ys, yr in [("fpto", F_sim, F_ref), ("Pabs", P_sim, P_ref)]:
         m[f"error_min_{tag}"] = float(np.min(ys) - np.min(yr))
         m[f"error_max_{tag}"] = float(np.max(ys) - np.max(yr))
 
@@ -247,7 +247,7 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     for tag, ys, yr in [
         ("x", x_sim, x_ref),
         ("xdot", xdot_sim, xdot_ref),
-        ("f_pto", F_sim, F_ref),
+        ("fpto", F_sim, F_ref),
         ("Pabs", P_sim, P_ref),
     ]:
         err = ys - yr
@@ -469,7 +469,7 @@ class Metric:
             ref_sig = {
                 "x": x_ref,
                 "xdot": xdot_ref,
-                "f_pto": _trim(_get_f_pto(ref.dataset), t_full, t_s, t_e)[0],
+                "fpto": _trim(_get_fpto(ref.dataset), t_full, t_s, t_e)[0],
             }
 
             scalars, corr_data, phase_data, spec_data, peak_data = {}, {}, {}, {}, {}
@@ -512,7 +512,7 @@ class Metric:
                 sim_sig = {
                     "x": x_sim,
                     "xdot": xdot_sim,
-                    "f_pto": _on(simrun, _get_f_pto(simrun.dataset), t_ref),
+                    "fpto": _on(simrun, _get_fpto(simrun.dataset), t_ref),
                 }
                 peak_data[label] = {}
                 for tag in PEAK_SIGNALS:
