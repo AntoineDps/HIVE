@@ -253,6 +253,9 @@ class SimRun:
     def _draw_peaks(ax, peaks):
         """Identified x peaks on the x time-series axis (see plot_states)."""
         colors = {ln.get_label(): ln.get_color() for ln in ax.get_lines()}
+        peaks = {lbl: d for lbl, d in peaks.items() if "x" in d}  # skip failed models
+        if not peaks:
+            return
         first = next(iter(peaks.values()))["x"]
         for t0 in first["crest"]["t0"]:
             ax.axvline(t0, color="0.75", lw=0.5, ls=":", zorder=0)

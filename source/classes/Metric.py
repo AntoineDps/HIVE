@@ -161,13 +161,20 @@ def _peak_scalars(pairs: dict, tag: str) -> dict:
     for side, pk in pairs.items():
         p_ref, p_sim = pk["ref"], pk["sim"]
         e = p_sim - p_ref
+        if e.size == 0:
+            # no complete reference cycle: no peak to compare
+            for k in ("error_mean", "error_std", "error_var", "error_min", "error_max"):
+                m[f"peak_{side}_{k}_{tag}"] = np.nan
+            m[f"nrmse_peak_true_{side}_{tag}"] = np.nan
+            continue
+        rms_ref = np.sqrt(np.mean(p_ref**2))
         m[f"peak_{side}_error_mean_{tag}"] = float(np.mean(e))
         m[f"peak_{side}_error_std_{tag}"] = float(np.std(e))
         m[f"peak_{side}_error_var_{tag}"] = float(np.var(e))
         m[f"peak_{side}_error_min_{tag}"] = float(np.min(e))
         m[f"peak_{side}_error_max_{tag}"] = float(np.max(e))
-        m[f"nrmse_peak_true_{side}_{tag}"] = float(
-            np.sqrt(np.mean(e**2)) / np.sqrt(np.mean(p_ref**2))
+        m[f"nrmse_peak_true_{side}_{tag}"] = (
+            float(np.sqrt(np.mean(e**2)) / rms_ref) if rms_ref > 0 else np.nan
         )
     return m
 
@@ -509,9 +516,17 @@ class Metric:
                 }
                 peak_data[label] = {}
                 for tag in PEAK_SIGNALS:
-                    pairs = _paired_peaks(sim_sig[tag], ref_sig[tag], t_ref)
-                    peak_data[label][tag] = pairs
-                    scalars[label].update(_peak_scalars(pairs, tag))
+                    try:
+                        pairs = _paired_peaks(sim_sig[tag], ref_sig[tag], t_ref)
+                        if pairs["crest"]["ref"].size == 0:
+                            log.warning(
+                                "Peaks [%s / %s / %s]: no complete reference cycle, peak metrics set to NaN",
+                                group, label, tag,
+                            )
+                        peak_data[label][tag] = pairs
+                        scalars[label].update(_peak_scalars(pairs, tag))
+                    except Exception as e:
+                        log.error("Peak metrics failed [%s / %s / %s]: %s", group, label, tag, e)
 
             # extract wave params from the reference DataHandle
             wp = None
