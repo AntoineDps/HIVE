@@ -112,14 +112,24 @@ def _column(dataset: pd.DataFrame, col: str) -> np.ndarray:
     return dataset[col].to_numpy()
 
 
-def _get_fpto(dataset: pd.DataFrame) -> np.ndarray:
-    """PTO force: the fpto column of the run (each run's own PTO)."""
-    return _column(dataset, "fpto")
+def _pto_signal(obj, col: str, t: np.ndarray) -> np.ndarray:
+    """A PTO column (fpto, Pabs) at times t; NaN when the run has no PTO
+    (model "pto": null), so only the metrics of that signal are NaN."""
+    if col not in obj.dataset.columns:
+        log.warning("[%s] no '%s' column (no PTO): its metrics are NaN",
+                    getattr(obj, "label", "reference"), col)
+        return np.full(len(t), np.nan)
+    return _on(obj, obj.dataset[col].to_numpy(), t)
 
 
-def _get_Pabs(dataset: pd.DataFrame) -> np.ndarray:
-    """Absorbed power: the Pabs column of the run (Pd + Ps = -fpto * xdot)."""
-    return _column(dataset, "Pabs")
+def _nrmse(ys: np.ndarray, yr: np.ndarray, kind: str, tag: str) -> float:
+    """NRMSE, NaN (with a warning) when the reference range / RMS is zero,
+    e.g. a flat fpto: only this metric is lost, not the model's others."""
+    try:
+        return metricError(ys, yr, kind)
+    except ValueError as e:
+        log.warning("%s_%s set to NaN: %s", kind, tag, e)
+        return np.nan
 
 
 def _paired_peaks(y_sim: np.ndarray, y_ref: np.ndarray, t: np.ndarray) -> dict:
@@ -205,13 +215,13 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
 
     x_ref = _on(ref, ref.dataset["x"].to_numpy(), t_ref)
     xdot_ref = _on(ref, ref.dataset["xdot"].to_numpy(), t_ref)
-    F_ref = _on(ref, _get_fpto(ref.dataset), t_ref)
-    P_ref = _on(ref, _get_Pabs(ref.dataset), t_ref)
+    F_ref = _pto_signal(ref, "fpto", t_ref)
+    P_ref = _pto_signal(ref, "Pabs", t_ref)
 
     x_sim = _on(simrun, simrun.dataset["x"].to_numpy(), t_ref)
     xdot_sim = _on(simrun, simrun.dataset["xdot"].to_numpy(), t_ref)
-    F_sim = _on(simrun, _get_fpto(simrun.dataset), t_ref)
-    P_sim = _on(simrun, _get_Pabs(simrun.dataset), t_ref)
+    F_sim = _pto_signal(simrun, "fpto", t_ref)
+    P_sim = _pto_signal(simrun, "Pabs", t_ref)
 
     m = {}
 
@@ -222,8 +232,8 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
         ("fpto", F_sim, F_ref),
         ("Pabs", P_sim, P_ref),
     ]:
-        m[f"nrmse_range_{tag}"] = metricError(ys, yr, "nrmse_range")
-        m[f"nrmse_true_{tag}"] = metricError(ys, yr, "nrmse_true")
+        m[f"nrmse_range_{tag}"] = _nrmse(ys, yr, "nrmse_range", tag)
+        m[f"nrmse_true_{tag}"] = _nrmse(ys, yr, "nrmse_true", tag)
 
     # relative error on mean absorbed power (signed mean: Pabs = Pd + Ps can be
     # negative, its mean is the absorbed power)
@@ -469,7 +479,7 @@ class Metric:
             ref_sig = {
                 "x": x_ref,
                 "xdot": xdot_ref,
-                "fpto": _trim(_get_fpto(ref.dataset), t_full, t_s, t_e)[0],
+                "fpto": _pto_signal(ref, "fpto", t_ref),
             }
 
             scalars, corr_data, phase_data, spec_data, peak_data = {}, {}, {}, {}, {}
@@ -512,7 +522,7 @@ class Metric:
                 sim_sig = {
                     "x": x_sim,
                     "xdot": xdot_sim,
-                    "fpto": _on(simrun, _get_fpto(simrun.dataset), t_ref),
+                    "fpto": _pto_signal(simrun, "fpto", t_ref),
                 }
                 peak_data[label] = {}
                 for tag in PEAK_SIGNALS:
