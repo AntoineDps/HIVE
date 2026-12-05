@@ -14,6 +14,29 @@ This page tracks planned features, missing integrations, and known issues in HIV
 ### 5. read plot option, run_metric, etc
 ### 9. adapt code for multi wave gauge data (need Bona)
 
+## Known bugs
+
+Found in the code review of 12/2026, not fixed yet (kept on hold on purpose).
+
+### `linear_si` scheme (`source/classes/Linear_si.py`, `vectfit.py`): never run end to end, not usable as is
+
+Registered in `run_identify` but untested (no data, no input case). Known issues to solve before first use:
+
+1. `save()` receives the output folder path but treats it as a name (`MODEL_DIR / output_name`) and writes a `Path` into the JSON: crash, truncated `model.json`.
+2. The saved state-space drops the vector-fitting direct term `D` (set to 0), so the saved model is not the one selected by the error sweep. Same for the slope term `h` in `vectfit`.
+3. `vectfit` solves its least squares in single precision (`complex64`).
+4. The FFT frequency axis uses the solver `dt` instead of the CFD sampling `dt` (same for the N4SID continuous-time conversion).
+5. The ETFE averages cases of different lengths over different frequency grids (crash or misaligned frequencies); `w_ref` comes from the last case.
+6. The f2v delay `tau_f` and the direct terms are lost when cascading eta2f and f2v.
+7. N4SID: the "best" order is simply the last of `order_list`; on failure a zero model is silently saved.
+8. Vector-fitting failures are swallowed (debug log only); if all fail, `invres` crashes with an obscure error.
+
+### `run_plot` (`script/run_plot.py`): on stand-by
+
+Looks for runs in `out/validate_case/` instead of `out/validated_case/`, so it finds nothing. Not used at the moment.
+
+---
+
 ## Pipeline gaps
 
 ### 1. merge system identification to run_identify pipeline. Plan on reference dataset type (specific signal) (need report)

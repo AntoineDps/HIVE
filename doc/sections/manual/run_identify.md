@@ -84,10 +84,12 @@ Identifies the quadratic drag coefficient \(c_v\) in \(f_{visc} = -c_v |\dot{x}|
 |---|---|---|---|---|
 | `scheme` | `string` | `"viscous_drag"` | No | Identification scheme |
 | `waves_train` | `string` | Handled data folder name under `data/handled/` | Yes. All entries are loaded and merged into a single flat pool of wave cases | Identification data (CFD cases with a body) |
-| `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag |
+| `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag. Required: its `model.json` must exist and define `body.hydro_sphere_pkl`, otherwise the run stops at config loading |
 | `scheme_params` | `dict` | see [`scheme_params`](#scheme_params) below | No | Scheme-specific parameters |
-| `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings |
+| `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings (`method`, `dt`, `interpolation`, all required) |
 | `plot_options` | `dict` | `{}` | No | Reserved |
+
+All six top-level keys and the three `solver` keys are required; a missing or unknown key stops the script with an error.
 
 #### `scheme_params`
 

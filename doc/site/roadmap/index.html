@@ -1075,6 +1075,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#known-bugs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known bugs
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Known bugs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linear_si-scheme-sourceclasseslinear_sipy-vectfitpy-never-run-end-to-end-not-usable-as-is" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        linear_si scheme (source/classes/Linear_si.py, vectfit.py): never run end to end, not usable as is
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run_plot-scriptrun_plotpy-on-stand-by" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        run_plot (script/run_plot.py): on stand-by
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pipeline-gaps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1212,6 +1251,23 @@
 <h3 id="6-console-print-fix-last-run-not-displayed-progression-bar-instead">6. console print fix: last run not displayed, progression bar instead<a class="headerlink" href="#6-console-print-fix-last-run-not-displayed-progression-bar-instead" title="Permanent link">&para;</a></h3>
 <h3 id="5-read-plot-option-run_metric-etc">5. read plot option, run_metric, etc<a class="headerlink" href="#5-read-plot-option-run_metric-etc" title="Permanent link">&para;</a></h3>
 <h3 id="9-adapt-code-for-multi-wave-gauge-data-need-bona">9. adapt code for multi wave gauge data (need Bona)<a class="headerlink" href="#9-adapt-code-for-multi-wave-gauge-data-need-bona" title="Permanent link">&para;</a></h3>
+<h2 id="known-bugs">Known bugs<a class="headerlink" href="#known-bugs" title="Permanent link">&para;</a></h2>
+<p>Found in the code review of 12/2026, not fixed yet (kept on hold on purpose).</p>
+<h3 id="linear_si-scheme-sourceclasseslinear_sipy-vectfitpy-never-run-end-to-end-not-usable-as-is"><code>linear_si</code> scheme (<code>source/classes/Linear_si.py</code>, <code>vectfit.py</code>): never run end to end, not usable as is<a class="headerlink" href="#linear_si-scheme-sourceclasseslinear_sipy-vectfitpy-never-run-end-to-end-not-usable-as-is" title="Permanent link">&para;</a></h3>
+<p>Registered in <code>run_identify</code> but untested (no data, no input case). Known issues to solve before first use:</p>
+<ol>
+<li><code>save()</code> receives the output folder path but treats it as a name (<code>MODEL_DIR / output_name</code>) and writes a <code>Path</code> into the JSON: crash, truncated <code>model.json</code>.</li>
+<li>The saved state-space drops the vector-fitting direct term <code>D</code> (set to 0), so the saved model is not the one selected by the error sweep. Same for the slope term <code>h</code> in <code>vectfit</code>.</li>
+<li><code>vectfit</code> solves its least squares in single precision (<code>complex64</code>).</li>
+<li>The FFT frequency axis uses the solver <code>dt</code> instead of the CFD sampling <code>dt</code> (same for the N4SID continuous-time conversion).</li>
+<li>The ETFE averages cases of different lengths over different frequency grids (crash or misaligned frequencies); <code>w_ref</code> comes from the last case.</li>
+<li>The f2v delay <code>tau_f</code> and the direct terms are lost when cascading eta2f and f2v.</li>
+<li>N4SID: the "best" order is simply the last of <code>order_list</code>; on failure a zero model is silently saved.</li>
+<li>Vector-fitting failures are swallowed (debug log only); if all fail, <code>invres</code> crashes with an obscure error.</li>
+</ol>
+<h3 id="run_plot-scriptrun_plotpy-on-stand-by"><code>run_plot</code> (<code>script/run_plot.py</code>): on stand-by<a class="headerlink" href="#run_plot-scriptrun_plotpy-on-stand-by" title="Permanent link">&para;</a></h3>
+<p>Looks for runs in <code>out/validate_case/</code> instead of <code>out/validated_case/</code>, so it finds nothing. Not used at the moment.</p>
+<hr />
 <h2 id="pipeline-gaps">Pipeline gaps<a class="headerlink" href="#pipeline-gaps" title="Permanent link">&para;</a></h2>
 <h3 id="1-merge-system-identification-to-run_identify-pipeline-plan-on-reference-dataset-type-specific-signal-need-report">1. merge system identification to run_identify pipeline. Plan on reference dataset type (specific signal) (need report)<a class="headerlink" href="#1-merge-system-identification-to-run_identify-pipeline-plan-on-reference-dataset-type-specific-signal-need-report" title="Permanent link">&para;</a></h3>
 <h3 id="2-merge-sindy-to-run_identify-pipeline-need-report">2. merge SINDY to run_identify pipeline (need report)<a class="headerlink" href="#2-merge-sindy-to-run_identify-pipeline-need-report" title="Permanent link">&para;</a></h3>

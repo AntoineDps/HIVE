@@ -1428,7 +1428,7 @@
 <td><code>string</code></td>
 <td>model folder name under <code>source/models/</code>. See <a href="../model/">Model</a></td>
 <td>No</td>
-<td>Physics-based model to augment with viscous drag</td>
+<td>Physics-based model to augment with viscous drag. Required: its <code>model.json</code> must exist and define <code>body.hydro_sphere_pkl</code>, otherwise the run stops at config loading</td>
 </tr>
 <tr>
 <td><code>scheme_params</code></td>
@@ -1442,7 +1442,7 @@
 <td><code>dict</code></td>
 <td>see <a href="../solver/">Solver</a></td>
 <td>No</td>
-<td>Simulation solver settings</td>
+<td>Simulation solver settings (<code>method</code>, <code>dt</code>, <code>interpolation</code>, all required)</td>
 </tr>
 <tr>
 <td><code>plot_options</code></td>
@@ -1453,6 +1453,7 @@
 </tr>
 </tbody>
 </table>
+<p>All six top-level keys and the three <code>solver</code> keys are required; a missing or unknown key stops the script with an error.</p>
 <h4 id="scheme_params"><code>scheme_params</code><a class="headerlink" href="#scheme_params" title="Permanent link">&para;</a></h4>
 <p>All fields are required.</p>
 <table>

@@ -800,6 +800,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="1D outputs per case">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#spectra" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spectra
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1175,6 +1192,12 @@
 <td>same as signal²</td>
 </tr>
 <tr>
+<td><code>dist_min_error_{tag}</code>, <code>dist_max_error_{tag}</code></td>
+<td>x, xdot, f_pto, P_abs</td>
+<td><code>min(sim − ref)</code>, <code>max(sim − ref)</code> — range of the error</td>
+<td>same as signal</td>
+</tr>
+<tr>
 <td><code>phase_lag_s_{tag}</code></td>
 <td>x, xdot</td>
 <td>Lag [s] at peak of cross-correlation between sim and ref</td>
@@ -1199,27 +1222,33 @@
 <td>deg</td>
 </tr>
 <tr>
-<td><code>peak13_{side}_error_{tag}</code></td>
-<td>crest, trough: x, xdot, f_pto · crest: P_abs</td>
-<td><span class="arithmatex">\(A_{1/3,sim} - A_{1/3,ref}\)</span>, significant peak (see <a href="#peak-metrics">Peak metrics</a>)</td>
+<td><code>peak_{side}_error_mean_{tag}</code></td>
+<td>crest, trough: x, xdot, f_pto</td>
+<td>mean of the per-peak errors <span class="arithmatex">\(e_i = p_{sim,i} - p_{ref,i}\)</span> — peak bias (see <a href="#peak-metrics">Peak metrics</a>)</td>
 <td>same as signal</td>
 </tr>
 <tr>
-<td><code>peak13_{side}_rel_error_{tag}</code></td>
+<td><code>peak_{side}_error_std_{tag}</code></td>
 <td>same</td>
-<td><span class="arithmatex">\((A_{1/3,sim} - A_{1/3,ref}) / A_{1/3,ref}\)</span></td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>peakmax_{side}_error_{tag}</code></td>
-<td>same</td>
-<td><span class="arithmatex">\(A_{max,sim} - A_{max,ref}\)</span>, largest per-cycle peak</td>
+<td>std of <span class="arithmatex">\(e_i\)</span></td>
 <td>same as signal</td>
 </tr>
 <tr>
-<td><code>peakmax_{side}_rel_error_{tag}</code></td>
+<td><code>peak_{side}_error_var_{tag}</code></td>
 <td>same</td>
-<td><span class="arithmatex">\((A_{max,sim} - A_{max,ref}) / A_{max,ref}\)</span></td>
+<td>var of <span class="arithmatex">\(e_i\)</span></td>
+<td>same as signal²</td>
+</tr>
+<tr>
+<td><code>peak_{side}_error_min_{tag}</code>, <code>peak_{side}_error_max_{tag}</code></td>
+<td>same</td>
+<td>min and max of <span class="arithmatex">\(e_i\)</span></td>
+<td>same as signal</td>
+</tr>
+<tr>
+<td><code>nrmse_peak_true_{side}_{tag}</code></td>
+<td>same</td>
+<td><span class="arithmatex">\(\sqrt{\overline{e_i^2}} / \sqrt{\overline{p_{ref,i}^2}}\)</span> — peak NRMSE, normalised like <code>nrmse_true</code></td>
 <td>—</td>
 </tr>
 <tr>
@@ -1233,47 +1262,67 @@
 <p>Saved per case to <code>metric/scalar_&lt;group&gt;.csv</code>, rows = models.</p>
 <hr />
 <h2 id="peak-metrics">Peak metrics<a class="headerlink" href="#peak-metrics" title="Permanent link">&para;</a></h2>
-<p>Each run (model and reference) is split into cycles between the zero up-crossings of its mean-removed signal <span class="arithmatex">\(y - \bar{y}\)</span>, with its own cycles (sim and ref peaks are not paired, their statistics are compared). One peak per cycle:</p>
+<p>Peaks are compared one by one. The reference signal is split into cycles between the zero up-crossings of <span class="arithmatex">\(y_{ref} - \bar{y}_{ref}\)</span>. In each cycle window, for the reference and for each model (each about its own mean, so the pairs compare peak heights, not offsets):</p>
 <ul>
-<li><strong>crest</strong>: <span class="arithmatex">\(\max(y - \bar{y})\)</span> over the cycle</li>
-<li><strong>trough</strong>: <span class="arithmatex">\(-\min(y - \bar{y})\)</span> over the cycle (positive magnitude)</li>
-<li><code>P_abs</code> (mostly positive, not oscillating around its mean): crest = <span class="arithmatex">\(\max(P)\)</span> over the cycle, no trough</li>
+<li><strong>crest</strong>: <span class="arithmatex">\(\max(y - \bar{y})\)</span></li>
+<li><strong>trough</strong>: <span class="arithmatex">\(-\min(y - \bar{y})\)</span> (positive magnitude)</li>
 </ul>
-<p>From the per-cycle peaks of each side:</p>
-<ul>
-<li><span class="arithmatex">\(A_{1/3}\)</span>, <strong>significant peak</strong>: mean of the highest third (statistical, equivalent of <span class="arithmatex">\(H_s\)</span>)</li>
-<li><span class="arithmatex">\(A_{max}\)</span>, <strong>maximum</strong>: the largest per-cycle peak (absolute)</li>
-</ul>
-<p>Crest and trough are separate because the response is asymmetric for nonlinear models (sphere restoring force, reactive PTO). Each metric is one value per model and sea state; the values across sea states are summarised in <code>model_stats.csv</code>.</p>
+<p>Cycle <span class="arithmatex">\(i\)</span> gives one pair per side and one error <span class="arithmatex">\(e_i = p_{sim,i} - p_{ref,i}\)</span>: a vector of per-peak errors per case, saved in <code>peaks_&lt;group&gt;.csv</code>. The scalars are its mean, std and variance, and the dimensionless <code>nrmse_peak_true</code>, where large peaks weigh more (no threshold needed for the small ripples of irregular seas). All models use the same reference cycles (computed on the reference grid).</p>
+<p>The model peak is assumed to stay in the reference cycle window, i.e. a phase lag small against the period (check <code>phase_lag_s</code>).</p>
+<p>The identified peaks are drawn on the x time series of the <code>states</code> plot (crest ▲, trough ▼; reference black, models in their line colour; reference cycle boundaries dotted), to check the pairing.</p>
+<p>Crest and trough are separate because the response is asymmetric for nonlinear models (sphere restoring force, reactive PTO).</p>
 <hr />
 <h2 id="plotted-metrics">Plotted metrics<a class="headerlink" href="#plotted-metrics" title="Permanent link">&para;</a></h2>
-<p>Plotted with <code>"metrics": true</code> in <code>plot_options</code>. The groups are fixed. Per group: <code>metric_scalar_&lt;group&gt;</code> (bars per sea state and model) and <code>metric_stat_&lt;group&gt;</code> (statistics across sea states: mean, ±std, min/max). Per metric: <code>metric_grid_&lt;metric&gt;</code> (Te × Hs map, one subplot per model). Plus <code>metric_cross_corr</code> and <code>metric_phase_rose</code>.</p>
+<p>Plotted with <code>"metrics": true</code> in <code>plot_options</code>:</p>
 <table>
 <thead>
 <tr>
-<th>Group</th>
-<th>Metrics</th>
+<th>Plot</th>
+<th>Content</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>accuracy</code></td>
-<td><code>nrmse_true_x</code>, <code>nrmse_true_xdot</code>, <code>nrmse_true_f_pto</code>, <code>nrmse_true_P_abs</code>, <code>rel_error_mean_P_abs</code>, <code>time_ratio</code></td>
+<td><code>metric_scalar</code></td>
+<td>bars per sea state and model, for the scalar metrics below</td>
 </tr>
 <tr>
-<td><code>phase</code></td>
-<td><code>phase_lag_s_x</code>, <code>corr_peak_x</code>, <code>phase_lag_s_xdot</code>, <code>corr_peak_xdot</code>, <code>phase_mean_deg_x</code>, <code>phase_std_deg_x</code></td>
+<td><code>metric_stat</code></td>
+<td>statistics <strong>across sea states</strong> per model (as in <code>model_stats.csv</code>): mean, ±std, min/max</td>
 </tr>
 <tr>
-<td><code>peak_x</code>, <code>peak_xdot</code>, <code>peak_f_pto</code></td>
-<td><code>peak13</code> and <code>peakmax</code>, crest and trough, absolute and relative error (8 each)</td>
+<td><code>metric_grid_&lt;metric&gt;</code></td>
+<td>Te × Hs map per scalar metric, one subplot per model</td>
 </tr>
 <tr>
-<td><code>peak_P_abs</code></td>
-<td><code>peak13</code> and <code>peakmax</code>, crest, absolute and relative error (4)</td>
+<td><code>metric_stat_case</code></td>
+<td>statistics of the error vectors <strong>within each case</strong>: one subplot per vector (point-by-point error of x and ẋ, per-peak error of x and ẋ crest and trough), cases on the x axis, per model: mean, ±std, min/max, in physical units</td>
+</tr>
+<tr>
+<td><code>metric_cross_corr</code></td>
+<td>cross-correlation vs lag per case</td>
+</tr>
+<tr>
+<td><code>metric_phase_rose</code></td>
+<td>phase lag rose</td>
+</tr>
+<tr>
+<td><code>metric_spectrum</code></td>
+<td>Welch spectra of x and ẋ per case (see <a href="#spectra">Spectra</a>)</td>
 </tr>
 </tbody>
 </table>
+<p>Scalar metrics plotted (fixed):</p>
+<div class="highlight"><pre><span></span><code>nrmse_true_x
+nrmse_true_xdot
+nrmse_true_f_pto
+nrmse_true_P_abs
+rel_error_mean_P_abs
+time_ratio
+nrmse_peak_true_crest_x      nrmse_peak_true_trough_x
+nrmse_peak_true_crest_xdot   nrmse_peak_true_trough_xdot
+nrmse_peak_true_crest_f_pto  nrmse_peak_true_trough_f_pto
+</code></pre></div>
 <p>The other metrics are in the CSVs only.</p>
 <hr />
 <h2 id="statistical-summary-model_statscsv">Statistical summary (<code>model_stats.csv</code>)<a class="headerlink" href="#statistical-summary-model_statscsv" title="Permanent link">&para;</a></h2>
@@ -1328,8 +1377,20 @@
 <td><code>t</code>, <code>{model}_x_deg</code>, <code>{model}_xdot_deg</code></td>
 <td>Instantaneous phase difference [deg] vs time</td>
 </tr>
+<tr>
+<td><code>peaks_&lt;group&gt;.csv</code></td>
+<td><code>t</code>, <code>signal</code>, <code>side</code>, <code>ref_t</code>, <code>ref</code>, <code>{model}_t</code>, <code>{model}</code>, <code>{model}_error</code></td>
+<td>Paired peaks: one row per reference cycle peak — cycle start <code>t</code>, peak times <code>*_t</code>, peak heights, error</td>
+</tr>
+<tr>
+<td><code>spectrum_&lt;group&gt;.csv</code></td>
+<td><code>w</code>, <code>ref_x</code>, <code>ref_xdot</code>, <code>{model}_x</code>, <code>{model}_xdot</code></td>
+<td>Welch power spectral density of x [m²·s/rad] and ẋ [m²/s/rad] vs ω [rad/s]</td>
+</tr>
 </tbody>
 </table>
+<h3 id="spectra">Spectra<a class="headerlink" href="#spectra" title="Permanent link">&para;</a></h3>
+<p>Welch power spectral density of x and ẋ for the reference and each model, on the reference time grid and valid window: Hann window, segments of 200 s (<code>WELCH_SEGMENT_S</code>, the whole record when shorter), 50 % overlap, frequency resolution <span class="arithmatex">\(2\pi / 200\)</span> ≈ 0.031 rad/s. One-sided density on angular frequency. Data and plot only, no scalar metric. Plot <code>metric_spectrum</code>: one row per case, x and ẋ, reference in black, linear scale, up to 4 times the reference peak frequency.</p>
 <hr />
 <h2 id="notes">Notes<a class="headerlink" href="#notes" title="Permanent link">&para;</a></h2>
 <p><strong><code>nrmse_range</code> vs <code>nrmse_true</code></strong>: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x, ẋ, <code>f_pto</code> and <code>P_abs</code> here.</p>
