@@ -82,6 +82,21 @@ def _make_early_stop(r: float):
 # trade-offs: see doc/sections/manual/run_identify.md (scheme pi_gain)
 POWER_TARGETS = {"mean_Pabs": "Pabs", "mean_Pd": "Pd"}
 
+# "opt" method (L-BFGS-B): B and K are optimised in scaled form,
+# u = (B - B_min) / (B_max - B_min) in [0, 1] (same for K), so both variables
+# have the same order of magnitude, and the finite-difference gradient step is
+# a fraction of the search range instead of scipy's absolute 1e-8 (negligible
+# against B ~ 1e5, so the gradient would be lost in numerical noise).
+OPT_FD_STEP = 1e-3  # finite-difference step, fraction of the range
+
+
+def _to_unit(v, lo, hi):
+    return 0.0 if hi == lo else (v - lo) / (hi - lo)
+
+
+def _from_unit(u, lo, hi):
+    return lo + u * (hi - lo)
+
 
 def _compute_power(
     simrun, target: str = "mean_Pabs", t_warmup: float = 0.0, t_causal: float = 0.0
@@ -394,7 +409,8 @@ def run(opt, feed, config):
 
                 def _obj(params, _case=case):
                     call_count[0] += 1
-                    B, K = params
+                    B = _from_unit(params[0], B_min, B_max)
+                    K = _from_unit(params[1], K_min, K_max)
                     t_e = time.perf_counter()
                     sr_ = _run_sim_pto(opt, B, K, _case, interp_cfg, early_stop_fn)
                     P = _compute_power(sr_, target, opt.t_warmup, opt.t_causal) if sr_ is not None else np.nan
@@ -426,13 +442,20 @@ def run(opt, feed, config):
                 with np.errstate(invalid="ignore"):
                     res = minimize(
                         _obj,
-                        x0=[B_init, K_init],
+                        x0=[
+                            _to_unit(B_init, B_min, B_max),
+                            _to_unit(K_init, K_min, K_max),
+                        ],
                         method="L-BFGS-B",
-                        bounds=[(B_min, B_max), (K_min, K_max)],
-                        options={"maxiter": 100, "ftol": 1e-9},
+                        bounds=[(0.0, 1.0), (0.0, 1.0)],
+                        options={"maxiter": 100, "ftol": 1e-9, "eps": OPT_FD_STEP},
                     )
                 ibar.close()
-                B_opt, K_opt = res.x
+                B_opt = float(_from_unit(res.x[0], B_min, B_max))
+                K_opt = float(_from_unit(res.x[1], K_min, K_max))
+                log.info(
+                    "    L-BFGS-B: %s (nit=%d, nfev=%d)", res.message, res.nit, res.nfev
+                )
                 elapsed_id = time.perf_counter() - t0
                 sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
                 power = _compute_power(sr, target, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
