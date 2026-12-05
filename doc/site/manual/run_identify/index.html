@@ -1354,7 +1354,7 @@
 </tr>
 <tr>
 <td><code>"pi_gain"</code></td>
-<td>find optimal PI gains (PTO stiffness and damping) per sea state to maximize or minimize an objective, absorbed power for instance</td>
+<td>find optimal PI gains (PTO stiffness and damping) per sea state that maximize the mean absorbed power</td>
 <td>see <a href="#scheme-pi_gain">Scheme: <code>pi_gain</code></a></td>
 </tr>
 </tbody>
@@ -1592,7 +1592,11 @@
 <p>Contains the figures associated with the identification in <code>.png</code> and <code>.pkl</code> python loadable format.</p>
 <hr />
 <h2 id="scheme-pi_gain">Scheme: <code>pi_gain</code><a class="headerlink" href="#scheme-pi_gain" title="Permanent link">&para;</a></h2>
-<p>Identifies per-sea-state PI controller gains <span class="arithmatex">\((B_{pto}, K_{pto})\)</span> that maximise an objective (e.g. mean absorbed power). Each training wave gets its own pair of gains (no global gains).</p>
+<p>Identifies per-sea-state PI controller gains <span class="arithmatex">\((B_{pto}, K_{pto})\)</span> that maximise the mean absorbed power <span class="arithmatex">\(\bar P_{abs} = \overline{B_{pto}\,\dot x^2}\)</span>, computed on the valid window (warm-up and end margins excluded, as in the saved time series). Each training wave gets its own pair of gains (no global gains).</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><code>pi_gain</code> only maximizes absorbed power. The <code>objective</code> entry is kept for the result labels, but its <code>name</code> and <code>direction</code> do not change what is optimized; a warning is logged if it differs from <code>mean_P_abs</code> / <code>maximize</code>.</p>
+</div>
 <h3 id="input-json-config_1">input JSON config<a class="headerlink" href="#input-json-config_1" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">&quot;scheme&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;pi_gain&quot;</span><span class="p">,</span>
@@ -1839,9 +1843,9 @@
 <td><code>objective</code></td>
 <td><code>dict</code></td>
 <td><code>{"name": "mean_P_abs", "direction": "maximize"}</code></td>
-<td>see <a href="../metric/">Metric</a> for <code>"name"</code>, <code>"maximize"</code> or <code>"minimize"</code> for <code>"direction"</code></td>
+<td>only <code>{"name": "mean_P_abs", "direction": "maximize"}</code> is supported</td>
 <td>No</td>
-<td>Metric used to score <span class="arithmatex">\((B, K)\)</span> candidates</td>
+<td>Label of the score. <code>pi_gain</code> always maximizes mean absorbed power (see note above)</td>
 </tr>
 <tr>
 <td><code>stability</code></td>

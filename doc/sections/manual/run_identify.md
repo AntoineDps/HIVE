@@ -32,7 +32,7 @@ Option `[4]` is useful to keep previous identification results while running a n
 | Scheme | Description | Note |
 |---|---|---|
 | `"viscous_drag"` | identify a viscous drag coefficient given a base model to fit CFD reference data | see [Scheme: `viscous_drag`](#scheme-viscous_drag) |
-| `"pi_gain"` | find optimal PI gains (PTO stiffness and damping) per sea state to maximize or minimize an objective, absorbed power for instance | see [Scheme: `pi_gain`](#scheme-pi_gain) |
+| `"pi_gain"` | find optimal PI gains (PTO stiffness and damping) per sea state that maximize the mean absorbed power | see [Scheme: `pi_gain`](#scheme-pi_gain) |
 
 ### what it does
 
@@ -199,7 +199,10 @@ Contains the figures associated with the identification in `.png` and `.pkl` pyt
 
 ## Scheme: `pi_gain`
 
-Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximise an objective (e.g. mean absorbed power). Each training wave gets its own pair of gains (no global gains).
+Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximise the mean absorbed power \(\bar P_{abs} = \overline{B_{pto}\,\dot x^2}\), computed on the valid window (warm-up and end margins excluded, as in the saved time series). Each training wave gets its own pair of gains (no global gains).
+
+!!! note
+    `pi_gain` only maximizes absorbed power. The `objective` entry is kept for the result labels, but its `name` and `direction` do not change what is optimized; a warning is logged if it differs from `mean_P_abs` / `maximize`.
 
 ### input JSON config
 
@@ -290,7 +293,7 @@ The synthetic wave is generated at the solver `dt`, at the BEM water depth of th
 | `n_K` | `int` | `20` | any positive integer | No | Grid points along \(K\) axis — used only when `method = "grid"` |
 | `B_init` | `float` | midpoint of `[B_min, B_max]` | any float [N·s/m] | No | Initial value for the `"opt"` optimiser |
 | `K_init` | `float` | midpoint of `[K_min, K_max]` | any float [N/m] | No | Initial value for the `"opt"` optimiser |
-| `objective` | `dict` | `{"name": "mean_P_abs", "direction": "maximize"}` | see [Metric](metric.md) for `"name"`, `"maximize"` or `"minimize"` for `"direction"` | No | Metric used to score \((B, K)\) candidates |
+| `objective` | `dict` | `{"name": "mean_P_abs", "direction": "maximize"}` | only `{"name": "mean_P_abs", "direction": "maximize"}` is supported | No | Label of the score. `pi_gain` always maximizes mean absorbed power (see note above) |
 | `stability` | `dict` | `{"enabled": false, "r": 5.0}` | `enabled`: `true` / `false` · `r`: float (m) | No | Early-stop check: aborts integration if \(|x - \eta| > r\). `r` defaults to buoy radius if not set |
 | `n_jobs` | `int` | `1` | any integer · `-1` = all CPU cores | No | Parallel workers for `"grid"` search via joblib |
 
