@@ -134,6 +134,20 @@ def run(opt, feed, config):
     interp_cfg = config.solver["interpolation"]
     objective = Objective.from_dict(sp["objective"])
 
+    # The PTO always comes from the reference CFD case: c_v is fitted with the
+    # same PTO gains as the data. Overrides the base model's PTO definition
+    # (also in the written model.json).
+    pto_ref = {"stiffness": "cfd", "damping": "cfd"}
+    pto_base = opt.model_def["force_terms"].get("pto")
+    if pto_base != pto_ref:
+        log.warning(
+            "viscous_drag: base model PTO %s replaced by the reference (CFD) PTO %s",
+            pto_base,
+            pto_ref,
+        )
+    opt.model_def = copy.deepcopy(opt.model_def)
+    opt.model_def["force_terms"]["pto"] = pto_ref
+
     if not feed.per_case:
         raise RuntimeError("DDFeed has no valid cases.")
 
