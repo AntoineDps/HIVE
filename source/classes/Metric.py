@@ -17,13 +17,13 @@ from source.classes.Plotter import Plotter
 # Description:     Hardcoded metric set for WEC model validation.
 #
 # Scalar metrics (per case: scalar_{group}.csv, rows=models, cols=metrics):
-#   nrmse_range / nrmse_true for x, xdot, f_pto, P_abs
-#   rel_error_mean_P_abs
-#   error_min / error_max for f_pto, P_abs
+#   nrmse_range / nrmse_true for x, xdot, f_pto, Pabs
+#   rel_error_mean_Pabs
+#   error_min / error_max for f_pto, Pabs
 #   peak_{side}_error_mean / _std / _var, nrmse_peak_true_{side}: side crest /
 #   trough for x, xdot, f_pto (paired peaks per reference cycle, _paired_peaks)
 #   time_ratio
-#   dist_mean_error / dist_mae / dist_std / dist_var for x, xdot, f_pto, P_abs
+#   dist_mean_error / dist_mae / dist_std / dist_var for x, xdot, f_pto, Pabs
 #   phase_lag_s / corr_peak for x, xdot
 #   phase_mean_deg / phase_std_deg for x, xdot
 #
@@ -67,8 +67,8 @@ _DEFAULT_METRICS = [
     "nrmse_true_x",
     "nrmse_true_xdot",
     "nrmse_true_f_pto",
-    "nrmse_true_P_abs",
-    "rel_error_mean_P_abs",
+    "nrmse_true_Pabs",
+    "rel_error_mean_Pabs",
     "time_ratio",
     *[f"nrmse_peak_true_{side}_{tag}" for tag in PEAK_SIGNALS for side in PEAK_SIDES],
 ]
@@ -117,7 +117,7 @@ def _get_f_pto(dataset: pd.DataFrame) -> np.ndarray:
     return _column(dataset, "fpto")
 
 
-def _get_P_abs(dataset: pd.DataFrame) -> np.ndarray:
+def _get_Pabs(dataset: pd.DataFrame) -> np.ndarray:
     """Absorbed power: the Pabs column of the run (Pd + Ps = -fpto * xdot)."""
     return _column(dataset, "Pabs")
 
@@ -206,12 +206,12 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     x_ref = _on(ref, ref.dataset["x"].to_numpy(), t_ref)
     xdot_ref = _on(ref, ref.dataset["xdot"].to_numpy(), t_ref)
     F_ref = _on(ref, _get_f_pto(ref.dataset), t_ref)
-    P_ref = _on(ref, _get_P_abs(ref.dataset), t_ref)
+    P_ref = _on(ref, _get_Pabs(ref.dataset), t_ref)
 
     x_sim = _on(simrun, simrun.dataset["x"].to_numpy(), t_ref)
     xdot_sim = _on(simrun, simrun.dataset["xdot"].to_numpy(), t_ref)
     F_sim = _on(simrun, _get_f_pto(simrun.dataset), t_ref)
-    P_sim = _on(simrun, _get_P_abs(simrun.dataset), t_ref)
+    P_sim = _on(simrun, _get_Pabs(simrun.dataset), t_ref)
 
     m = {}
 
@@ -220,7 +220,7 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
         ("x", x_sim, x_ref),
         ("xdot", xdot_sim, xdot_ref),
         ("f_pto", F_sim, F_ref),
-        ("P_abs", P_sim, P_ref),
+        ("Pabs", P_sim, P_ref),
     ]:
         m[f"nrmse_range_{tag}"] = metricError(ys, yr, "nrmse_range")
         m[f"nrmse_true_{tag}"] = metricError(ys, yr, "nrmse_true")
@@ -228,14 +228,14 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     # relative error on mean absorbed power (signed mean: Pabs = Pd + Ps can be
     # negative, its mean is the absorbed power)
     mean_P_ref = float(np.mean(P_ref))
-    m["rel_error_mean_P_abs"] = (
+    m["rel_error_mean_Pabs"] = (
         (float(np.mean(P_sim)) - mean_P_ref) / abs(mean_P_ref)
         if mean_P_ref != 0
         else np.nan
     )
 
     # min/max errors
-    for tag, ys, yr in [("f_pto", F_sim, F_ref), ("P_abs", P_sim, P_ref)]:
+    for tag, ys, yr in [("f_pto", F_sim, F_ref), ("Pabs", P_sim, P_ref)]:
         m[f"error_min_{tag}"] = float(np.min(ys) - np.min(yr))
         m[f"error_max_{tag}"] = float(np.max(ys) - np.max(yr))
 
@@ -248,7 +248,7 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
         ("x", x_sim, x_ref),
         ("xdot", xdot_sim, xdot_ref),
         ("f_pto", F_sim, F_ref),
-        ("P_abs", P_sim, P_ref),
+        ("Pabs", P_sim, P_ref),
     ]:
         err = ys - yr
         m[f"dist_mean_error_{tag}"] = float(np.mean(err))

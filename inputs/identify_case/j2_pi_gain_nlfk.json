@@ -17,7 +17,7 @@
     "B_init": 200000,
     "K_init": -400000,
     "objective": {
-      "name": "mean_P_abs",
+      "name": "mean_Pabs",
       "direction": "maximize"
     },
     "stability": {

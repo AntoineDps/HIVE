@@ -13,7 +13,7 @@ Run with `python -m script.run_identify --case <test>.json`. Outputs land in `ou
 
 ## test 8: PI gain identification
 
-This test identifies the PI gains \((B_{pto}, K_{pto})\) maximising the mean absorbed power of the linear model in a synthetic regular wave, with all methods: analytical (complex-conjugate control from the BEM), optimiser and 5 × 5 grid. Output: `out/identified_case/test_8_pi_gain/` (no `model.json`: gains per sea state).
+This test identifies the PI gains \((B_{pto}, K_{pto})\) maximising the mean damper power (`mean_Pd`, the right target for a linear PTO, see [run_identify](../manual/run_identify.md#scheme-pi_gain)) of the linear model in a synthetic regular wave, with all methods: analytical (complex-conjugate control from the BEM), optimiser and 5 × 5 grid. Output: `out/identified_case/test_8_pi_gain/` (no `model.json`: gains per sea state).
 
 `test_8_pi_gain.json`:
 
@@ -49,7 +49,7 @@ This test identifies the PI gains \((B_{pto}, K_{pto})\) maximising the mean abs
     "B_init": 200000,
     "K_init": -200000,
     "objective": {
-      "name": "mean_P_abs",
+      "name": "mean_Pd",
       "direction": "maximize"
     },
     "stability": {

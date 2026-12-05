@@ -291,7 +291,7 @@ class SimRun:
         role columns (F_static, F_exc, F_rad, F_drag, F_hyd) first, then the
         specific ones. CFD reference included when it has the column (e.g.
         F_hyd = fhyd_cfd, written by DataHandle).
-        Excludes t, x, xdot, eta, fpto, P_abs (handled by plot_states)
+        Excludes t, x, xdot, eta, fpto, Pabs (handled by plot_states)
         and the run_validate timing columns sim_time, time_ratio.
         """
         from source.classes.DataHandle import DataHandle

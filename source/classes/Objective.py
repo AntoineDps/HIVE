@@ -71,25 +71,33 @@ def _nrmse(variable: str, norm: str = "range"):
     return fn
 
 
-def _mean_P_abs(simrun, ref_obj):
+# Absorbed power Pabs = -fpto * xdot (= Pd + Ps): the "Pabs" column written by
+# SimRun (simulation, its own PTO) and DataHandle (CFD). Valid for any PTO
+# model (nonlinear, lossy), unlike B * xdot^2 which holds for a linear damper only.
+
+
+def _mean_Pabs(simrun, ref_obj):
     xdot_sim, _ = _interp(simrun, ref_obj, "xdot")
     if not _is_valid(xdot_sim):
         return np.inf
-    return float(np.mean(ref_obj.damping * xdot_sim**2))
+    P_sim, _ = _interp(simrun, ref_obj, "Pabs")
+    return float(np.mean(P_sim))
 
 
-def _rmse_P_abs(simrun, ref_obj):
-    xdot_sim, xdot_ref = _interp(simrun, ref_obj, "xdot")
+def _mean_Pd(simrun, ref_obj):
+    """Mean damper power Pd = -fd_pto * xdot (= B xdot^2)."""
+    xdot_sim, _ = _interp(simrun, ref_obj, "xdot")
     if not _is_valid(xdot_sim):
         return np.inf
-    P_sim = ref_obj.damping * xdot_sim**2
-    if "P_abs" in ref_obj.dataset.columns:
-        t_ref = ref_obj.dataset["t"].to_numpy()
-        t_sim = simrun.dataset["t"].to_numpy()
-        mask = (t_ref >= t_sim[0]) & (t_ref <= t_sim[-1])
-        P_ref = ref_obj.dataset["P_abs"].to_numpy()[mask]
-    else:
-        P_ref = ref_obj.damping * xdot_ref**2
+    P_sim, _ = _interp(simrun, ref_obj, "Pd")
+    return float(np.mean(P_sim))
+
+
+def _rmse_Pabs(simrun, ref_obj):
+    xdot_sim, _ = _interp(simrun, ref_obj, "xdot")
+    if not _is_valid(xdot_sim):
+        return np.inf
+    P_sim, P_ref = _interp(simrun, ref_obj, "Pabs")
     return metricError(P_sim, P_ref, "rmse")
 
 
@@ -98,8 +106,9 @@ OBJECTIVES: dict[str, Callable] = {
     "rmse_xdot": _rmse("xdot"),
     "nrmse_x": _nrmse("x", "range"),
     "nrmse_xdot": _nrmse("xdot", "range"),
-    "mean_P_abs": _mean_P_abs,
-    "rmse_P_abs": _rmse_P_abs,
+    "mean_Pabs": _mean_Pabs,
+    "mean_Pd": _mean_Pd,
+    "rmse_Pabs": _rmse_Pabs,
 }
 
 
@@ -125,8 +134,13 @@ class Objective:
     def __post_init__(self):
         if self.fn is None:
             if self.name not in OBJECTIVES:
+                hint = (
+                    f" ('{self.name}' was renamed '{self.name.replace('P_abs', 'Pabs')}')"
+                    if "P_abs" in self.name
+                    else ""
+                )
                 raise ValueError(
-                    f"Unknown objective '{self.name}'. Available: {list(OBJECTIVES)}"
+                    f"Unknown objective '{self.name}'{hint}. Available: {list(OBJECTIVES)}"
                 )
             self.fn = OBJECTIVES[self.name]
 

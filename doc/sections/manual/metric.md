@@ -10,20 +10,20 @@ The scalar metrics are computed on the coarser of the model and reference time g
 
 ## Scalar metrics
 
-`{tag}` is one of `x`, `xdot`, `f_pto`, `P_abs` unless noted. `f_pto` is the `fpto` column and `P_abs` the `Pabs` column of each run (each run with its own PTO).
+`{tag}` is one of `x`, `xdot`, `f_pto`, `Pabs` unless noted. `f_pto` is the `fpto` column and `Pabs` the absorbed power column \(P_{abs} = -f_{pto}\,\dot x = P_d + P_s\) of each run (each run with its own PTO).
 
 | Metric key | Applies to | Formula / Definition | Unit |
 |---|---|---|---|
-| `nrmse_range_{tag}` | x, xdot, f_pto, P_abs | NRMSE normalised by signal range: `RMSE / (max−min)` of reference | — |
-| `nrmse_true_{tag}` | x, xdot, f_pto, P_abs | NRMSE normalised by RMS of reference: `RMSE / RMS(ref)` | — |
-| `rel_error_mean_P_abs` | P_abs | `(mean(P_sim) − mean(P_ref)) / |mean(P_ref)|` (signed means: `Pabs = Pd + Ps` can be negative) | — |
-| `error_min_{tag}` | f_pto, P_abs | `min(sim) − min(ref)` | same as signal |
-| `error_max_{tag}` | f_pto, P_abs | `max(sim) − max(ref)` | same as signal |
-| `dist_mean_error_{tag}` | x, xdot, f_pto, P_abs | `mean(sim − ref)` — signed bias | same as signal |
-| `dist_mae_{tag}` | x, xdot, f_pto, P_abs | `mean(|sim − ref|)` — mean absolute error | same as signal |
-| `dist_std_{tag}` | x, xdot, f_pto, P_abs | `std(sim − ref)` — error standard deviation | same as signal |
-| `dist_var_{tag}` | x, xdot, f_pto, P_abs | `var(sim − ref)` — error variance | same as signal² |
-| `dist_min_error_{tag}`, `dist_max_error_{tag}` | x, xdot, f_pto, P_abs | `min(sim − ref)`, `max(sim − ref)` — range of the error | same as signal |
+| `nrmse_range_{tag}` | x, xdot, f_pto, Pabs | NRMSE normalised by signal range: `RMSE / (max−min)` of reference | — |
+| `nrmse_true_{tag}` | x, xdot, f_pto, Pabs | NRMSE normalised by RMS of reference: `RMSE / RMS(ref)` | — |
+| `rel_error_mean_Pabs` | Pabs | `(mean(P_sim) − mean(P_ref)) / |mean(P_ref)|` (signed means: `Pabs = Pd + Ps` can be negative) | — |
+| `error_min_{tag}` | f_pto, Pabs | `min(sim) − min(ref)` | same as signal |
+| `error_max_{tag}` | f_pto, Pabs | `max(sim) − max(ref)` | same as signal |
+| `dist_mean_error_{tag}` | x, xdot, f_pto, Pabs | `mean(sim − ref)` — signed bias | same as signal |
+| `dist_mae_{tag}` | x, xdot, f_pto, Pabs | `mean(|sim − ref|)` — mean absolute error | same as signal |
+| `dist_std_{tag}` | x, xdot, f_pto, Pabs | `std(sim − ref)` — error standard deviation | same as signal |
+| `dist_var_{tag}` | x, xdot, f_pto, Pabs | `var(sim − ref)` — error variance | same as signal² |
+| `dist_min_error_{tag}`, `dist_max_error_{tag}` | x, xdot, f_pto, Pabs | `min(sim − ref)`, `max(sim − ref)` — range of the error | same as signal |
 | `phase_lag_s_{tag}` | x, xdot | Lag [s] at peak of cross-correlation between sim and ref | s |
 | `corr_peak_{tag}` | x, xdot | Peak cross-correlation coefficient (−1 to 1) | — |
 | `phase_mean_deg_{tag}` | x, xdot | Mean instantaneous phase difference (Hilbert-based) | deg |
@@ -76,8 +76,8 @@ Scalar metrics plotted (fixed):
 nrmse_true_x
 nrmse_true_xdot
 nrmse_true_f_pto
-nrmse_true_P_abs
-rel_error_mean_P_abs
+nrmse_true_Pabs
+rel_error_mean_Pabs
 time_ratio
 nrmse_peak_true_crest_x      nrmse_peak_true_trough_x
 nrmse_peak_true_crest_xdot   nrmse_peak_true_trough_xdot
@@ -99,7 +99,7 @@ After all cases are computed, every scalar metric above is aggregated across cas
 | `{metric}_min` | Minimum across cases |
 | `{metric}_max` | Maximum across cases |
 
-Example columns: `nrmse_range_x_mean`, `nrmse_range_x_std`, `rel_error_mean_P_abs_mean`, `time_ratio_mean`, …
+Example columns: `nrmse_range_x_mean`, `nrmse_range_x_std`, `rel_error_mean_Pabs_mean`, `time_ratio_mean`, …
 
 Rows = models. Saved to `metric/model_stats.csv`.
 
@@ -124,7 +124,7 @@ Welch power spectral density of x and ẋ for the reference and each model, on t
 
 ## Notes
 
-**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x, ẋ, `f_pto` and `P_abs` here.
+**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x, ẋ, `f_pto` and `Pabs` here.
 
 **`time_ratio`**: values > 1 mean the solver runs faster than real time. Read from the `time_ratio` column written by `run_validate`.
 

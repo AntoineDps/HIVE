@@ -84,7 +84,7 @@ Identifies the quadratic drag coefficient \(c_v\) in \(f_{visc} = -c_v |\dot{x}|
 |---|---|---|---|---|
 | `scheme` | `string` | `"viscous_drag"` | No | Identification scheme |
 | `waves_train` | `string` | Handled data folder name under `data/handled/` | Yes. All entries are loaded and merged into a single flat pool of wave cases | Identification data (CFD cases with a body) |
-| `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag. Required: its `model.json` must exist and define `body.hydro_sphere_pkl`, otherwise the run stops at config loading |
+| `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag. Its PTO is always replaced by the reference PTO (`{"stiffness": "cfd", "damping": "cfd"}`, a warning is logged if it differed), also in the written `model.json`. Required: its `model.json` must exist and define `body.hydro_sphere_pkl`, otherwise the run stops at config loading |
 | `scheme_params` | `dict` | see [`scheme_params`](#scheme_params) below | No | Scheme-specific parameters |
 | `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings (`method`, `dt`, `interpolation`, all required) |
 | `plot_options` | `dict` | `{}` | No | Reserved |
@@ -199,10 +199,17 @@ Contains the figures associated with the identification in `.png` and `.pkl` pyt
 
 ## Scheme: `pi_gain`
 
-Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximise the mean absorbed power \(\bar P_{abs} = \overline{B_{pto}\,\dot x^2}\), computed on the valid window (warm-up and end margins excluded, as in the saved time series). Each training wave gets its own pair of gains (no global gains).
+Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximise a mean PTO power, computed on the valid window (warm-up and end margins excluded, as in the saved time series). Each training wave gets its own pair of gains (no global gains). The power target is chosen with `objective.name` (direction always `"maximize"`):
 
-!!! note
-    `pi_gain` only maximizes absorbed power. The `objective` entry is kept for the result labels, but its `name` and `direction` do not change what is optimized; a warning is logged if it differs from `mean_P_abs` / `maximize`.
+| Target | Power | Column |
+|---|---|---|
+| `"mean_Pabs"` | \(\overline{P_{abs}} = \overline{-f_{pto}\,\dot x} = \overline{P_d + P_s}\), total PTO power | `Pabs` |
+| `"mean_Pd"` | \(\overline{P_d} = \overline{B_{pto}\,\dot x^2}\), damper power | `Pd` |
+
+!!! note "Choosing the target: `mean_Pabs` or `mean_Pd`"
+    - **`mean_Pabs`** is the power through the whole PTO. It stays correct for any PTO model (nonlinear spring, losses, saturation) since it is computed from the PTO force. But over a finite window it also contains the spring power \(\overline{P_s} = K\,[x^2(t_{end}) - x^2(t_{start})]/(2T)\): energy still stored in the spring at the window edges, not absorbed. It vanishes only over a whole number of cycles in steady state. It is large for short windows and strong reactive control (large \(|K|\) and motion): in `test_8` (90 s window, 13.8 periods) it is −3 % of the power, and the `opt` gains end 6 % away from the analytical ones because the optimiser also acts on where the window ends in the cycle.
+    - **`mean_Pd`** is the damper power only: free of the stored-energy term, so the best choice for a linear PTO (it is the power the complex-conjugate theory maximises). It misses any loss not modelled as the linear damper, so it is not suited to a nonlinear or lossy PTO.
+    - Rule of thumb: linear PTO → `mean_Pd`; nonlinear / lossy PTO → `mean_Pabs` with a long window (many periods) so the stored-energy term stays small.
 
 ### input JSON config
 
@@ -234,7 +241,7 @@ Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximis
     "n_K": 5,
     "B_init": 200000,
     "K_init": -200000,
-    "objective": {"name": "mean_P_abs", "direction": "maximize"},
+    "objective": {"name": "mean_Pabs", "direction": "maximize"},
     "stability": {"enabled": false, "r": 5.0},
     "n_jobs": 1
   },
@@ -293,7 +300,7 @@ The synthetic wave is generated at the solver `dt`, at the BEM water depth of th
 | `n_K` | `int` | `20` | any positive integer | No | Grid points along \(K\) axis — used only when `method = "grid"` |
 | `B_init` | `float` | midpoint of `[B_min, B_max]` | any float [N·s/m] | No | Initial value for the `"opt"` optimiser |
 | `K_init` | `float` | midpoint of `[K_min, K_max]` | any float [N/m] | No | Initial value for the `"opt"` optimiser |
-| `objective` | `dict` | `{"name": "mean_P_abs", "direction": "maximize"}` | only `{"name": "mean_P_abs", "direction": "maximize"}` is supported | No | Label of the score. `pi_gain` always maximizes mean absorbed power (see note above) |
+| `objective` | `dict` | `{"name": "mean_Pabs", "direction": "maximize"}` | `"name"`: `"mean_Pabs"` or `"mean_Pd"`; `"direction"`: `"maximize"` only | No | Power target to maximize (see the note above on choosing it); any other value stops the run |
 | `stability` | `dict` | `{"enabled": false, "r": 5.0}` | `enabled`: `true` / `false` · `r`: float (m) | No | Early-stop check: aborts integration if \(|x - \eta| > r\). `r` defaults to buoy radius if not set |
 | `n_jobs` | `int` | `1` | any integer · `-1` = all CPU cores | No | Parallel workers for `"grid"` search via joblib |
 
@@ -323,7 +330,7 @@ out/identified_case/<name>/
 {
   "scheme": "pi_gain",
   "base_model": "lin_syn",
-  "objective": {"name": "mean_P_abs", "direction": "maximize"},
+  "objective": {"name": "mean_Pabs", "direction": "maximize"},
   "stability": {"enabled": false, "r": 5.0},
   "n_cases": 1,
   "results": {
@@ -331,7 +338,7 @@ out/identified_case/<name>/
       "B_per_case": {"synthetic T=6.5 H=2.0": 82091.5},
       "K_per_case": {"synthetic T=6.5 H=2.0": -435375.3},
       "metric_per_case": {"synthetic T=6.5 H=2.0": 4.96},
-      "metric_label": "mean_P_abs",
+      "metric_label": "mean_Pabs",
       "identification_elapsed_s": {"synthetic T=6.5 H=2.0": 3.2e-05}
     }
   },

@@ -76,11 +76,20 @@ def _make_early_stop(r: float):
     return fn
 
 
-def _compute_power(simrun, B_pto: float, t_warmup: float = 0.0, t_causal: float = 0.0) -> float:
-    """Mean absorbed power P_abs = B_pto * xdot^2 over the valid window:
-    the first t_warmup and last t_causal seconds (radiation / excitation IRF
-    margins) are excluded, as in the saved, clipped time series.
-    Divergence is checked on the whole run."""
+# power targets (scheme_params.objective.name), always maximized:
+#   mean_Pabs: mean of Pabs = -fpto * xdot (= Pd + Ps), total PTO power
+#   mean_Pd:   mean of Pd = -fd_pto * xdot (= B xdot^2), damper power
+# trade-offs: see doc/sections/manual/run_identify.md (scheme pi_gain)
+POWER_TARGETS = {"mean_Pabs": "Pabs", "mean_Pd": "Pd"}
+
+
+def _compute_power(
+    simrun, target: str = "mean_Pabs", t_warmup: float = 0.0, t_causal: float = 0.0
+) -> float:
+    """Mean PTO power (target column, see POWER_TARGETS) over the valid
+    window: the first t_warmup and last t_causal seconds (radiation /
+    excitation IRF margins) are excluded, as in the saved, clipped time
+    series. Divergence is checked on the whole run."""
     xdot = simrun.dataset["xdot"].to_numpy()
     if not (np.all(np.isfinite(xdot)) and np.max(np.abs(xdot)) < 1e4):
         return -np.inf
@@ -88,7 +97,7 @@ def _compute_power(simrun, B_pto: float, t_warmup: float = 0.0, t_causal: float 
     mask = (t >= t[0] + t_warmup) & (t <= t[-1] - t_causal)
     if not mask.any():
         return np.nan
-    return float(np.mean(B_pto * xdot[mask] ** 2))
+    return float(np.mean(simrun.dataset[POWER_TARGETS[target]].to_numpy()[mask]))
 
 
 def _eval_grid_point(
@@ -103,11 +112,12 @@ def _eval_grid_point(
     stab_on: bool,
     t_warmup: float = 0.0,
     t_causal: float = 0.0,
+    target: str = "mean_Pabs",
 ) -> float:
     """
     Module-level worker for parallel grid search. Must be picklable — no
     lambdas, no Optimizer instance. Reconstructs what _run_sim_pto needs.
-    Returns P_abs or np.nan if unstable.
+    Returns Pabs or np.nan if unstable.
     """
     early_stop_fn = _make_early_stop(stab_r) if stab_on else None
 
@@ -140,7 +150,7 @@ def _eval_grid_point(
     expected = int(round((eta_t[-1] - eta_t[0]) / solver_cfg["dt"])) + 1
     if len(sr.dataset) < expected * 0.5:
         return np.nan
-    return _compute_power(sr, B, t_warmup, t_causal)
+    return _compute_power(sr, target, t_warmup, t_causal)
 
 
 # %% ANALYTICAL GAINS
@@ -337,15 +347,15 @@ def run(opt, feed, config):
     K_init = sp.get("K_init", (K_min + K_max) / 2)
     interp_cfg = config.solver.get("interpolation", {})
     objective = Objective.from_dict(
-        sp.get("objective", {"name": "mean_P_abs", "direction": "maximize"})
+        sp.get("objective", {"name": "mean_Pabs", "direction": "maximize"})
     )
-    if (objective.name, objective.direction) != ("mean_P_abs", "maximize"):
-        log.warning(
-            "pi_gain only maximizes mean absorbed power: objective '%s' (%s) is "
-            "ignored for the optimisation (used as a label only)",
-            objective.name,
-            objective.direction,
+    if objective.name not in POWER_TARGETS or objective.direction != "maximize":
+        raise ValueError(
+            f"pi_gain: objective must be one of {list(POWER_TARGETS)} with direction "
+            f"'maximize', got '{objective.name}' ({objective.direction})"
         )
+    target = objective.name
+    log.info("pi_gain: maximizing %s", target)
 
     stab_cfg = sp.get("stability", {})
     stab_on = stab_cfg.get("enabled", False)
@@ -374,7 +384,7 @@ def run(opt, feed, config):
                 B_opt, K_opt = _analytical_gains(opt, case)
                 elapsed_id = time.perf_counter() - t0
                 sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                power = _compute_power(sr, B_opt, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
+                power = _compute_power(sr, target, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
 
             elif method == "opt":
                 call_count = [0]
@@ -387,7 +397,7 @@ def run(opt, feed, config):
                     B, K = params
                     t_e = time.perf_counter()
                     sr_ = _run_sim_pto(opt, B, K, _case, interp_cfg, early_stop_fn)
-                    P = _compute_power(sr_, B, opt.t_warmup, opt.t_causal) if sr_ is not None else np.nan
+                    P = _compute_power(sr_, target, opt.t_warmup, opt.t_causal) if sr_ is not None else np.nan
                     # always maximize P (scipy minimizes -P); diverged -> +inf (worst)
                     val = np.inf if sr_ is None or not np.isfinite(P) else -P
                     if not np.isfinite(val):
@@ -425,7 +435,7 @@ def run(opt, feed, config):
                 B_opt, K_opt = res.x
                 elapsed_id = time.perf_counter() - t0
                 sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                power = _compute_power(sr, B_opt, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
+                power = _compute_power(sr, target, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
                 tqdm.write(
                     f"  {label}  B={B_opt:.0f} K={K_opt:.0f} "
                     f"P={power:.1f}W  ({call_count[0]} evals)"
@@ -462,6 +472,7 @@ def run(opt, feed, config):
                             stab_on,
                             opt.t_warmup,
                             opt.t_causal,
+                            target,
                         )
                         for B, K in pairs
                     )
@@ -481,6 +492,7 @@ def run(opt, feed, config):
                             stab_on,
                             opt.t_warmup,
                             opt.t_causal,
+                            target,
                         )
                         results_flat.append(P)
                         ok = [p for p in results_flat if np.isfinite(p)]
@@ -513,7 +525,7 @@ def run(opt, feed, config):
                 }
                 if np.isfinite(B_opt):
                     sr = _run_sim_pto(opt, B_opt, K_opt, case, interp_cfg, early_stop_fn)
-                    power = _compute_power(sr, B_opt, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
+                    power = _compute_power(sr, target, opt.t_warmup, opt.t_causal) if sr is not None else np.nan
                 else:
                     sr, power = None, np.nan
 
@@ -529,9 +541,9 @@ def run(opt, feed, config):
                 "metric": power,
                 "identification_elapsed_s": elapsed_id,
             }
-            tqdm.write(f"  {label}  B={B_opt:.0f}  K={K_opt:.0f}  P_abs={power:.1f} W")
+            tqdm.write(f"  {label}  B={B_opt:.0f}  K={K_opt:.0f}  Pabs={power:.1f} W")
             log.info(
-                "    %s  B=%.0f  K=%.0f  P_abs=%.2fW  elapsed=%.2fs",
+                "    %s  B=%.0f  K=%.0f  Pabs=%.2fW  elapsed=%.2fs",
                 label,
                 B_opt,
                 K_opt,
@@ -614,17 +626,18 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
             t_s = sr.dataset["t"].to_numpy()
             x = np.interp(t_ref, t_s, sr.dataset["x"].to_numpy())
             xdot = np.interp(t_ref, t_s, sr.dataset["xdot"].to_numpy())
-            B = r["B_per_case"].get(label, 0.0)
+            Pabs = np.interp(t_ref, t_s, sr.dataset["Pabs"].to_numpy())
             df[f"x_{method}"] = x
             df[f"xdot_{method}"] = xdot
             df[f"x_minus_eta_{method}"] = x - eta
-            df[f"P_abs_{method}"] = B * xdot**2
+            df[f"Pabs_{method}"] = Pabs
 
         df.to_csv(data_dir / f"{_safe(label)[:60]}.csv", index=False)
         log.info("Saved: %s.csv", _safe(label)[:60])
 
     # ---- B×K grid per case (grid method only) ----
     for label, g in grids_by_method.get("grid", {}).items():
+        target = result["results"]["grid"]["metric_label"]
         B_flat, K_flat, P_flat, stable_flat = [], [], [], []
         for i, B in enumerate(g["B_grid"]):
             for j, K in enumerate(g["K_grid"]):
@@ -634,7 +647,7 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
                 P_flat.append(p)
                 stable_flat.append(not np.isnan(p))
         pd.DataFrame(
-            {"B": B_flat, "K": K_flat, "P_abs": P_flat, "stable": stable_flat}
+            {"B": B_flat, "K": K_flat, target: P_flat, "stable": stable_flat}
         ).to_csv(data_dir / f"grid_BK_power_{_safe(label)[:50]}.csv", index=False)
         log.info("Saved: grid_BK_power_%s.csv", _safe(label)[:50])
 
@@ -653,7 +666,7 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
                     "J": case.get("J"),
                     "B": r["B_per_case"][label],
                     "K": r["K_per_case"][label],
-                    "P_abs": r["metric_per_case"][label],
+                    r["metric_label"]: r["metric_per_case"][label],
                 }
             )
         if rows:
@@ -780,6 +793,7 @@ def plot_gains_grid(data, simruns_by_method, result, grids_by_method, save_path)
     if not grids:
         return
 
+    target = result["results"]["grid"]["metric_label"]
     labels = list(grids.keys())
     n = len(labels)
     ncols = min(n, 4)
@@ -801,7 +815,7 @@ def plot_gains_grid(data, simruns_by_method, result, grids_by_method, save_path)
             # 2D heatmap — needs meshgrid for pcolormesh
             KK, BB = np.meshgrid(K_vec, B_vec)  # both (n_B, n_K)
             im = ax.pcolormesh(KK, BB, costs, shading="auto", cmap="viridis")
-            plt.colorbar(im, ax=ax, label="P_abs [W]")
+            plt.colorbar(im, ax=ax, label=f"{target} [W]")
             ax.scatter(
                 [g["K_opt"]],
                 [g["B_opt"]],
@@ -821,7 +835,7 @@ def plot_gains_grid(data, simruns_by_method, result, grids_by_method, save_path)
                 g["B_opt"], color="red", ls="--", label=f"B_opt={g['B_opt']:.0f}"
             )
             ax.set_xlabel("B [N·s/m]")
-            ax.set_ylabel("P_abs [W]")
+            ax.set_ylabel(f"{target} [W]")
             ax.legend(fontsize=7)
 
         else:
@@ -831,7 +845,7 @@ def plot_gains_grid(data, simruns_by_method, result, grids_by_method, save_path)
                 g["K_opt"], color="red", ls="--", label=f"K_opt={g['K_opt']:.0f}"
             )
             ax.set_xlabel("K [N/m]")
-            ax.set_ylabel("P_abs [W]")
+            ax.set_ylabel(f"{target} [W]")
             ax.legend(fontsize=7)
 
         ax.set_title(label[:35], fontsize=8)
