@@ -65,7 +65,6 @@ class IdentifyConfig:
     base_model: str
     scheme_params: dict
     solver: dict
-    plot_options: dict
 
 
 CONFIG_KEYS = {
@@ -74,7 +73,6 @@ CONFIG_KEYS = {
     "base_model",
     "scheme_params",
     "solver",
-    "plot_options",
 }
 SOLVER_KEYS = {"method", "dt", "interpolation"}
 
@@ -119,7 +117,6 @@ def load_config(path: Path) -> IdentifyConfig:
         base_model=raw["base_model"],
         scheme_params=raw["scheme_params"],
         solver=raw["solver"],
-        plot_options=raw["plot_options"],
     )
 
 
@@ -285,7 +282,6 @@ def main():
     opt.run_plots(config, feed, simruns_by_method, result, grids_by_method, plots_dir)
 
     log.info("Done.")
-    plt.show()
 
 
 if __name__ == "__main__":

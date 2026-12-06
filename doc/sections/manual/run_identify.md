@@ -75,8 +75,7 @@ Every method uses the valid window only: the first `t_warmup` and last `t_causal
     "method": "RK4",
     "dt": 0.05,
     "interpolation": {"restoring": "linear", "excitation": "linear", "cfd": "linear"}
-  },
-  "plot_options": {}
+  }
 }
 ```
 
@@ -89,7 +88,6 @@ Every method uses the valid window only: the first `t_warmup` and last `t_causal
 | `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag. Its PTO is always replaced by the reference PTO (`{"stiffness": "cfd", "damping": "cfd"}`, a warning is logged if it differed), also in the written `model.json`. Required: its `model.json` must exist and define `body.hydro_sphere_pkl`, otherwise the run stops at config loading |
 | `scheme_params` | `dict` | see [`scheme_params`](#scheme_params) below | No | Scheme-specific parameters |
 | `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings (`method`, `dt`, `interpolation`, all required) |
-| `plot_options` | `dict` | `{}` | No | Reserved |
 
 All six top-level keys and the three `solver` keys are required; a missing or unknown key stops the script with an error.
 
@@ -252,8 +250,7 @@ Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximis
     "method": "RK4",
     "dt": 0.05,
     "interpolation": {"restoring": "linear", "excitation": "linear", "cfd": "linear"}
-  },
-  "plot_options": {}
+  }
 }
 ```
 
@@ -268,7 +265,6 @@ Identification runs on all waves together — there is no separate pass per entr
 | `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Model on which the PTO gain identification is based. Its PTO is replaced by the gains being optimised |
 | `scheme_params` | `dict` | see [`scheme_params`](#scheme_params-fields) below | No | Scheme-specific parameters |
 | `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings |
-| `plot_options` | `dict` | `{}` | No | Reserved |
 
 #### `waves_train`
 

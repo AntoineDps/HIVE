@@ -27,6 +27,5 @@
       "excitation": "linear",
       "cfd": "linear"
     }
-  },
-  "plot_options": {}
+  }
 }

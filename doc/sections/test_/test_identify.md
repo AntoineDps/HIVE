@@ -67,8 +67,7 @@ This test identifies the PI gains \((B_{pto}, K_{pto})\) maximising the mean dam
       "excitation": "linear",
       "cfd": "linear"
     }
-  },
-  "plot_options": {}
+  }
 }
 ```
 
@@ -108,8 +107,7 @@ This test identifies the viscous drag coefficient \(c_v\) of the linear model on
       "excitation": "linear",
       "cfd": "linear"
     }
-  },
-  "plot_options": {}
+  }
 }
 ```
 
@@ -147,8 +145,7 @@ Viscous drag identification on the nonlinear restoring model, response type only
       "excitation": "linear",
       "cfd": "linear"
     }
-  },
-  "plot_options": {}
+  }
 }
 ```
 
@@ -186,7 +183,6 @@ Viscous drag identification on the nonlinear FK model, response type only. Each 
       "excitation": "linear",
       "cfd": "linear"
     }
-  },
-  "plot_options": {}
+  }
 }
 ```

@@ -1,8 +1,11 @@
 {
   "scheme": "pi_gain",
   "waves_train": [
-  {"type": "cfd_case", "case_name": "j2_jonswap_validation_eb"}
-],
+    {
+      "type": "cfd_case",
+      "case_name": "j2_jonswap_validation_eb"
+    }
+  ],
   "base_model": "j2_nlr",
   "scheme_params": {
     "method": [
@@ -34,6 +37,5 @@
       "excitation": null,
       "cfd": null
     }
-  },
-  "plot_options": {}
+  }
 }

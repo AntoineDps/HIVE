@@ -405,7 +405,7 @@ class Plotter:
             fig.suptitle(title)
         if save_path:
             Plotter._save(fig, save_path, name, suffix)
-        # do NOT close — let plt.show() in run_plots display it
+        # not closed here: the calling script closes its figures
 
     @staticmethod
     def plot_grouped_bars(
