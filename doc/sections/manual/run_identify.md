@@ -121,7 +121,7 @@ out/identified_case/<name>/
 └── identification/
     ├── result.json           ← identified parameters and objective value per method
     ├── data/
-    │   └── *.csv             ← cost curves, simulated time series at best parameter values, sea state grid
+    │   └── *.csv             ← cost curves (force_grid: rmse_force [N], response_grid: objective), simulated time series at best parameter values, sea state grid
     └── plots/
         ├── *.png
         └── *.pkl             ← interactive figure snapshots

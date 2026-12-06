@@ -452,6 +452,15 @@ def log_result(result):
 # %% OPTIMIZER — SAVE DATA
 
 
+FORCE_COST_LABEL = "rmse_force [N]"
+
+
+def _cost_label(method, metric_label):
+    """Cost-curve quantity: force RMSE for force_* methods (they fit the force
+    residual), the objective for response_* methods."""
+    return FORCE_COST_LABEL if method.startswith("force") else metric_label
+
+
 def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
     """
     Per method:
@@ -534,7 +543,9 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
         # ---- cost curves (grid methods only) ----
         for label, (c_grid, costs) in grids.items():
             suffix = "global" if label == "__global__" else _safe(label)[:50]
-            pd.DataFrame({"c_v": c_grid, r["metric_label"]: costs}).to_csv(
+            pd.DataFrame(
+                {"c_v": c_grid, _cost_label(method, r["metric_label"]): costs}
+            ).to_csv(
                 data_dir / f"{mtype}_{search}_cost_curve_{suffix}.csv", index=False
             )
             log.info("Saved cost curve: %s_%s_cost_curve_%s.csv", mtype, search, suffix)
@@ -576,7 +587,8 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
 
 
 def plot_cost_curves(data, simruns_by_method, result, grids_by_method, save_path):
-    """One figure per method with grid data: per-case + global cost subplots."""
+    """One figure per method with grid data: per-case + global cost subplots.
+    y axis: force RMSE for force_grid, the objective for response_grid."""
     metric_label = next(iter(result["results"].values()))["metric_label"]
 
     for method, grids in grids_by_method.items():
@@ -587,6 +599,7 @@ def plot_cost_curves(data, simruns_by_method, result, grids_by_method, save_path
             continue
 
         r = result["results"][method]
+        cost_label = _cost_label(method, metric_label)
         ncols = min(n, 3)
         nrows = (n + ncols - 1) // ncols
         fig, axes = plt.subplots(
@@ -597,7 +610,7 @@ def plot_cost_curves(data, simruns_by_method, result, grids_by_method, save_path
             ax.plot(c_grid, costs, color="steelblue")
             ax.axvline(c_v_opt, color="coral", ls="--", label=f"c_v* = {c_v_opt:.1f}")
             ax.set_xlabel("c_v  [N·s²/m²]")
-            ax.set_ylabel(metric_label)
+            ax.set_ylabel(cost_label)
             ax.set_title(title, fontsize=9)
             ax.legend(fontsize=8)
             ax.grid(True)
