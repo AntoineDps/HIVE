@@ -81,7 +81,7 @@ All fields are required.
 | `cut_time` | `[float, float]` | Seconds to discard from `[start, end]` of the raw signal. Use `0` to keep to the edge |
 | `duration` | `float` \| `null` | Maximum duration (s) to retain after the start cut. `null` keeps all remaining data |
 | `hydro_sphere_pkl` | `string` | Name of the BEM pickle `source/models/bem/<name>/<name>.pkl`, e.g. `"r5_m40"` |
-| `dt` | `float` \| `null` | Target resampling timestep (s). `null` keeps the original CFD timestep |
+| `dt` | `float` \| `null` | Target resampling timestep (s). `null` keeps the original CFD timestep. A target equal to a uniform CFD timestep (up to round-off) leaves the data as is. A non-uniform CFD timestep gives a warning: set `dt` to resample it |
 | `water_depth` | `float` \| `"deep"` | Water depth of the CFD case (m). Used for the dispersion relation, depth type, wave length and energy flux. A warning is printed when it differs from the BEM depth of the HydroSphere (the models use the BEM depth) |
 | `wave_energy_fraction` | `float` | Energy fraction kept by the wave decomposition (frequency band around the peak), e.g. `0.999` |
 | `n_wave_components` | `int` \| `"all"` | Number of largest wave components used for the dynamic pressure of the CFD-side panel force `f_fk_nl_x` |

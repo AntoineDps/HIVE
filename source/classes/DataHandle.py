@@ -100,8 +100,18 @@ class DataHandle:
                 f"damping and stiffness must be null, got {damping}, {stiffness}"
             )
 
-        # dt
-        self.dt = self.dataset["t"][1] - self.dataset["t"][0]
+        # dt: the CFD time step, assumed uniform (gradients, cumulated energies)
+        steps = np.diff(self.dataset["t"].to_numpy())
+        self.dt = float(steps[0])
+        if np.max(np.abs(steps - self.dt)) > 1e-6 * self.dt:
+            log.warning(
+                "%s: non-uniform time step (%.6g to %.6g s): dt = %.6g s assumed; "
+                "set a resampling dt",
+                self.case,
+                steps.min(),
+                steps.max(),
+                self.dt,
+            )
 
     @property
     def has_body(self) -> bool:
@@ -667,8 +677,13 @@ class DataHandle:
             self.dataset["d"] = np.clip(self.dataset["d"], 0, 2 * r)
 
     def resample(self, new_dt, time_col="t", kind="linear"):
-        if new_dt == self.dt:
-            print("Warning: new_dt is the same as current dt. No resampling performed.")
+        # same step up to round-off (t[1] - t[0] of the CFD, e.g.
+        # 0.05000000000000071): no interpolation, dt set to the exact value
+        steps = np.diff(self.dataset[time_col].to_numpy())
+        uniform = np.max(np.abs(steps - new_dt)) <= 1e-6 * new_dt
+        if np.isclose(new_dt, self.dt, rtol=1e-9, atol=0.0) and uniform:
+            log.info("%s: data already at dt = %g s, not resampled", self.case, new_dt)
+            self.dt = new_dt
             return
         if new_dt <= 0:
             raise ValueError("new_dt must be a positive value.")
