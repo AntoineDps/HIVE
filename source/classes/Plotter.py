@@ -27,7 +27,10 @@ log = logging.getLogger(__name__)
 class Plotter:
     @staticmethod
     def _save(fig, save_path, name, suffix):
-        """Save a PNG (for quick viewing) and a pickle (to reopen interactively later)."""
+        """Save a PNG (for quick viewing) and a pickle (to reopen interactively
+        later). No save_path: nothing saved (figure only built, e.g. for a report)."""
+        if save_path is None:
+            return
         png_path = save_pathing(save_path, name, suffix, ".png")
         fig.savefig(png_path, dpi=300)
 
@@ -406,6 +409,7 @@ class Plotter:
         if save_path:
             Plotter._save(fig, save_path, name, suffix)
         # not closed here: the calling script closes its figures
+        return fig
 
     @staticmethod
     def plot_grouped_bars(

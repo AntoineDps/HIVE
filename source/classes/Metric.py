@@ -617,6 +617,7 @@ class Metric:
 
         plt.tight_layout()
         Plotter._save(fig, plots_dir, "metric", "cross_corr")
+        return fig
 
     @staticmethod
     def plot_spectrum(metric_results: dict, plots_dir: Path):
@@ -655,8 +656,9 @@ class Metric:
                 ax.grid(True, alpha=0.4)
 
         fig.suptitle(f"Welch spectra (segment {WELCH_SEGMENT_S:.0f} s)")
-        plt.tight_layout()
+        fig.tight_layout(rect=(0, 0, 1, 0.97))  # room for the suptitle
         Plotter._save(fig, plots_dir, "metric", "spectrum")
+        return fig
 
     @staticmethod
     def plot_stat_case(metric_results: dict, plots_dir: Path):
@@ -757,8 +759,9 @@ class Metric:
         fig.suptitle(
             "Error statistics within each case  —  line=mean  |  band=±std  |  whiskers=min/max"
         )
-        plt.tight_layout()
+        fig.tight_layout(rect=(0, 0, 1, 0.97))  # room for the suptitle
         Plotter._save(fig, plots_dir, "metric", "stat_case")
+        return fig
 
     @staticmethod
     def plot_phase_rose(metric_results: dict, plots_dir: Path):
@@ -803,20 +806,22 @@ class Metric:
 
         plt.tight_layout()
         Plotter._save(fig, plots_dir, "metric", "phase_rose")
+        return fig
 
     @staticmethod
     def plot_grid(metric_results: dict, plots_dir: Path, metrics: list):
         """
         Te×Hs grid colored by chosen scalar metric.
         One subplot per model in same figure, unified color scale.
-        Uses Plotter.plot_multi_scatter.
+        Uses Plotter.plot_multi_scatter. Returns the figures.
         """
         if isinstance(metrics, str):
             metrics = [metrics]
 
         all_models = sorted({l for d in metric_results.values() for l in d["scalars"]})
+        figs = []
         if not all_models:
-            return
+            return figs
 
         for metric in metrics:
             per_model = {m: {"x": [], "y": [], "s": [], "c": []} for m in all_models}
@@ -856,7 +861,7 @@ class Metric:
                 vmin -= 0.5
                 vmax += 0.5  # prevent degenerate colormap
 
-            Plotter.plot_multi_scatter(
+            fig = Plotter.plot_multi_scatter(
                 per_model,
                 vmin=vmin,
                 vmax=vmax,
@@ -868,6 +873,9 @@ class Metric:
                 name="metric",
                 suffix=f"grid_{_safe(metric)}",
             )
+            if fig is not None:
+                figs.append(fig)
+        return figs
 
     @staticmethod
     def plot_stat(
@@ -951,8 +959,9 @@ class Metric:
         fig.suptitle(
             f"Metric statistics {group}  —  line=mean  |  band=±std  |  whiskers=min/max"
         )
-        plt.tight_layout()
+        fig.tight_layout(rect=(0, 0, 1, 0.97))  # room for the suptitle
         Plotter._save(fig, plots_dir, "metric", f"stat_{group}" if group else "stat")
+        return fig
 
     @staticmethod
     def plot_scalar(
@@ -1032,10 +1041,11 @@ class Metric:
             axes[idx // ncols][idx % ncols].set_visible(False)
 
         fig.suptitle(f"Scalar metrics per sea state {group}")
-        plt.tight_layout()
+        fig.tight_layout(rect=(0, 0, 1, 0.97))  # room for the suptitle
         Plotter._save(
             fig, plots_dir, "metric", f"scalar_{group}" if group else "scalar"
         )
+        return fig
 
     @staticmethod
     def plot_all(metric_results: dict, plots_dir: Path):

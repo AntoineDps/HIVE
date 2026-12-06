@@ -30,7 +30,7 @@ When metric results already exist in that folder, the script prompts:
 2. Reloads the simulated time series of every `(wave, model, solver)` run and the CFD reference cases
 3. Sets the metric reference: the CFD case, or the simulation of one model and solver
 4. Computes all metrics on the valid time window (time margins as in `run_validate` for a CFD reference; model simulations are already clipped)
-5. Saves the metric CSVs to `metric/` and the plots to `plots/`
+5. Saves the metric CSVs to `metric/`, the plots to `plots/`, and the PDF report `metric/report.pdf` (see [Metric](metric.md#pdf-report-metricreportpdf))
 
 ---
 
@@ -82,7 +82,8 @@ out/validated_case/<validated_case>/
 │   ├── peaks_<group>.csv         ← paired peaks, one row per reference cycle peak
 │   ├── spectrum_<group>.csv      ← Welch spectra of x and ẋ
 │   ├── model_stats.csv           ← each metric per model, over the cases (mean, std)
-│   └── case_stats.csv            ← each metric per case, over the models (mean, std)
+│   ├── case_stats.csv            ← each metric per case, over the models (mean, std)
+│   └── report.pdf                ← PDF report: summaries, figures, per-case pages, definitions
 └── plots/
     ├── *.png
     └── *.pkl             ← interactive figure snapshots

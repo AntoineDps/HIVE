@@ -83,6 +83,22 @@ The other metrics are in the CSVs only.
 
 ---
 
+## PDF report (`metric/report.pdf`)
+
+One report per `run_metric` run, built from the same results as the CSVs and figures (`source/classes/MetricReport.py`, matplotlib `PdfPages`):
+
+1. **Title page**: validated case, metric config, reference, cases, models, time window, date and git commit of the code (with "+ local changes" when the code differs from the commit).
+2. **Summary per model**: mean ± std over the cases of the main metrics (NRMSE x and ẋ, RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio). Best model per column highlighted: smallest NRMSE / RMSE, closest to 0 for signed errors, largest correlation and time ratio.
+3. **Summary per case**: the same metrics, mean ± std over the models.
+4. **Across cases** (2 or more cases): statistics of the summary metrics over the cases, Te × Hs maps of NRMSE x, ẋ and the mean power error.
+5. **Error statistics within each case**, cross-correlation and phase rose (all cases).
+6. **Per case**: x over the valid window, a zoom on 6 reference periods with the paired peaks, Welch spectra of x and ẋ; then the table of all scalar metrics (best model per row highlighted).
+7. **Appendix**: metric definitions.
+
+The layout is a first version, to be refined on test runs.
+
+---
+
 ## Statistical summaries (`model_stats.csv`, `case_stats.csv`)
 
 After all cases are computed, every scalar metric above is aggregated twice:

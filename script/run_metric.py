@@ -12,6 +12,7 @@ import pandas as pd
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR, OUT_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Metric import Metric
+from source.classes.MetricReport import build_report
 from source.classes.Model import Model
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun
@@ -54,7 +55,7 @@ from source.function.sea_state_utils import waveJ
 # - [<name>.json]: copy of the metric config used.
 # - [metric.log]: this script's log (appended).
 # - [metric/]: scalar_*, cross_corr_*, inst_phase_*, peaks_*, spectrum_*,
-#   model_stats and case_stats CSVs.
+#   model_stats and case_stats CSVs, and report.pdf (MetricReport).
 # - [plots/]: plot images (.png) and pickles for active reload (.pkl), saved
 #   and closed (nothing shown; rerun option [2] reopens them).
 #
@@ -553,6 +554,12 @@ def main():
     # plots: saved and closed (rerun option [2] reopens them)
     log.info("Generating plots (variable: %s)", config.variable or "none")
     run_plots(groups, plots_dir, config.variable, metric_results, ref_label)
+
+    # PDF report (metric/report.pdf)
+    _plot("report", build_report, metric_results, metric_groups,
+          metric_dir / "report.pdf",
+          {"validated_case": config.validated_case, "config": config_path.name,
+           "reference": ref_label, "t_warmup": t_warmup, "t_causal": t_causal})
     log.info("Done.")
 
 
