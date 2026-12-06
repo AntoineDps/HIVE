@@ -175,6 +175,28 @@ class Objective:
             return np.inf
         return self.sign() * val
 
+    def value(self, simrun, ref_obj) -> float:
+        """The objective itself, without the optimisation sign: the value to
+        store and report (compute() is what the optimiser minimises).
+        NaN for a diverged simulation."""
+        val = float(self.fn(simrun, ref_obj))
+        return val if np.isfinite(val) else np.nan
+
+    def unsigned(self, costs):
+        """Signed costs from compute() back to objective values (NaN where
+        the simulation diverged)."""
+        costs = np.asarray(costs, dtype=float)
+        return np.where(np.isfinite(costs), self.sign() * costs, np.nan)
+
+    def best(self, values: dict):
+        """Key of the best finite value of {key: value} for this direction
+        (None if no value is finite)."""
+        finite = {k: v for k, v in values.items() if np.isfinite(v)}
+        if not finite:
+            return None
+        pick = min if self.direction == "minimize" else max
+        return pick(finite, key=finite.get)
+
     def label(self) -> str:
         return self.name
 

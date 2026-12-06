@@ -204,7 +204,7 @@ def run(opt, feed, config):
                 c_v = float(c_grid[np.argmin(costs)])
                 rmse_force = None
                 elapsed_id = time.perf_counter() - t0
-                grids[label] = (c_grid, costs)
+                grids[label] = (c_grid, objective.unsigned(costs))
 
             elif method == "response_opt":
                 call_count = [0]
@@ -230,9 +230,11 @@ def run(opt, feed, config):
             else:
                 raise ValueError(f"Unknown method '{method}'")
 
-            # post-hoc metric — always objective metric for consistency
+            # post-hoc metric — always objective metric for consistency.
+            # Stored as the objective value itself (not the optimiser's signed
+            # cost): NaN for a diverged run.
             simrun = opt._run_sim(c_v, obj, interp_cfg)
-            metric = objective.compute(simrun, obj)
+            metric = objective.value(simrun, obj)
 
             per_case[label] = {
                 "c_v": c_v,
@@ -287,7 +289,7 @@ def run(opt, feed, config):
                 ]
             )
             c_v_global = float(c_grid[np.argmin(costs)])
-            grids["__global__"] = (c_grid, costs)
+            grids["__global__"] = (c_grid, objective.unsigned(costs))
             tqdm.write(f"  grid ({n_pts} pts)  c_v_global={c_v_global:.2f}")
             log.info("  response_grid (%d pts)  c_v_global=%.2f", n_pts, c_v_global)
 
@@ -338,7 +340,7 @@ def run(opt, feed, config):
         }
         metric_global = float(
             np.mean(
-                [objective.compute(simruns_global[obj.label], obj) for obj in valid]
+                [objective.value(simruns_global[obj.label], obj) for obj in valid]
             )
         )
 
@@ -391,20 +393,23 @@ def run(opt, feed, config):
 
 def save(opt, result, out_dir):
     """
-    Write model.json only when a single method was run — unambiguous result.
-    With multiple methods, result.json already contains everything; the user
-    picks the best method and creates model.json manually from result.json.
+    Write model.json with the global c_v of the best method: best
+    metric_global for the objective direction (lowest for "minimize",
+    highest for "maximize"; NaN = diverged = worst). With several methods,
+    result.json holds every method's result.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     methods = list(result["results"].keys())
 
-    # pick best method (lowest metric = best for RMSE-type objectives)
-    def _metric_val(r):
-        return float(r.get("metric_global", float("inf")))
-
-    best_method = min(
-        result["results"], key=lambda m: _metric_val(result["results"][m])
+    objective = Objective.from_dict(result["objective"])
+    best_method = objective.best(
+        {m: float(result["results"][m]["metric_global"]) for m in methods}
     )
+    if best_method is None:
+        log.warning(
+            "viscous_drag: every method diverged; model.json from %s", methods[0]
+        )
+        best_method = methods[0]
     r = result["results"][best_method]
     md = copy.deepcopy(opt.model_def)
     md["name"] = out_dir.name
@@ -861,7 +866,7 @@ def plot_timeseries(data, simruns_by_method, result, grids_by_method, save_path)
         # base (no drag) — plot as-is (already clipped)
         if label in base_simruns:
             bs = base_simruns[label]
-            base_metric = objective.compute(bs, obj)
+            base_metric = objective.value(bs, obj)
             ax.plot(
                 bs.dataset["t"].to_numpy(),
                 bs.dataset["x"].to_numpy(),

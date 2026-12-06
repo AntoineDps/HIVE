@@ -105,7 +105,7 @@ All fields are required.
 | `n_points` | `int` | any positive integer | No | Grid resolution — used only when `search = "grid"` |
 | `objective` | `string` | Any available metric, e.g. `"rmse_x"` | No | Metric used to score \(c_v\) candidates |
 
-The four possible `type` × `search` method combinations are: `force_opt`, `force_grid`, `response_opt`, `response_grid`. Pass lists to run several at once. The `model.json` is written with the global \(c_v\) of the best method (lowest objective).
+The four possible `type` × `search` method combinations are: `force_opt`, `force_grid`, `response_opt`, `response_grid`. Pass lists to run several at once. The `model.json` is always written, with the global \(c_v\) of the best method: best `metric_global` for the objective direction (lowest for `"minimize"`, highest for `"maximize"`). Metrics are stored as objective values; a diverged run gives NaN, ranked worst.
 
 ---
 
