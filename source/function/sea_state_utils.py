@@ -71,8 +71,10 @@ def eta2S(t, eta, freq="f"):
     )
 
     # WELCH
-    nperseg = 4024
-    noverlap = 1024
+    # 4096-sample segments, 25 % overlap; a shorter record is one segment
+    # (fixed noverlap = 1024 crashed on records of <= 1024 samples)
+    nperseg = min(4096, N)
+    noverlap = nperseg // 4
 
     f_welch, S_f_welch = signal.welch(
         np.asarray(eta),

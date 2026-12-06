@@ -199,7 +199,7 @@ The spectrum rows are cut to the frequency band of the decomposition, so the row
 | `w` | rad/s | Frequency axis |
 | `S_fft` | m²·s/rad | Raw FFT spectral density |
 | `S_fft_filt` | m²·s/rad | Smoothed FFT spectral density (5-point moving average) |
-| `S_welch` | m²·s/rad | Welch spectral density (interpolated onto the FFT grid) |
+| `S_welch` | m²·s/rad | Welch spectral density (Hann window, 4096-sample segments or the whole record when shorter, 25 % overlap; interpolated onto the FFT grid) |
 | `S_th` | m²·s/rad | Theoretical JONSWAP spectrum (γ = 3.3) with the measured \(H_s\) and \(T_e\), peak at \(T_p = T_e / 0.903\) |
 | `Te` | s | Energy period (from `S_fft_filt` moments) |
 | `Hs` | m | Significant wave height (from `S_fft_filt` moments) |
