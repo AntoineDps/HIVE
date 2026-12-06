@@ -2,7 +2,6 @@ import argparse
 import json
 import logging
 import pickle
-import re
 import shutil
 import time
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from source.classes.Model import Model
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun
 from source.function.fs_utils import rmtree_writable
+from source.function.name_utils import legacy_safe_name, safe_name
 from source.function.sea_state_utils import waveJ
 
 """
@@ -83,10 +83,6 @@ METRIC_PLOT_DISPATCH = Metric.PLOT_DISPATCH
 # %% VALIDATED CASE (read back what run_validate produced)
 # group names and run labels must match the ones run_validate used to name
 # its CSVs: <safe_name(csv_prefix)>_<safe_name(run_label)>.csv
-
-
-def safe_name(text: str) -> str:
-    return re.sub(r"[^\w\-]+", "_", text).strip("_")
 
 
 def synthetic_group(ws: dict) -> str:
@@ -402,6 +398,11 @@ def load_existing_simruns(
             for s in config.solvers:
                 label = run_label(m, s)
                 csv = data_dir / f"{safe_name(prefix)}_{safe_name(label)}.csv"
+                if not csv.exists():  # saved before the "." -> "p" rule
+                    old = data_dir / (
+                        f"{legacy_safe_name(prefix)}_{legacy_safe_name(label)}.csv"
+                    )
+                    csv = old if old.exists() else csv
                 if csv.exists():
                     result = SimRun.load(csv, label=label)
                     g = groups.setdefault(

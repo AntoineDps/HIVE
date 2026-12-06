@@ -1,7 +1,6 @@
 import argparse
 import json
 import logging
-import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +14,7 @@ from source.classes.Model import Model
 from source.classes.SimRun import SimRun, get_solver
 from source.classes.Wave import Wave
 from source.function.fs_utils import rmtree_writable
+from source.function.name_utils import safe_name
 
 """
 # -------------------------------------------------------------------------
@@ -63,10 +63,6 @@ log = logging.getLogger(__name__)
 # %% FUNCTION AND CLASSES
 # NOTE: run_metric.py rebuilds the CSV names with its own copy of safe_name /
 # run_label and the group naming (synthetic_group) -- keep them in sync.
-
-
-def safe_name(text: str) -> str:
-    return re.sub(r"[^\w\-]+", "_", text).strip("_")
 
 
 INTERP_CODE = {"linear": "lin", "cubic": "cub", None: "nul"}

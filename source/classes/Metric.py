@@ -1,5 +1,4 @@
 import logging
-import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -8,6 +7,7 @@ import pandas as pd
 
 from scipy.signal import welch
 
+from source.function.name_utils import safe_name
 from source.function.error_utils import (
     metricError,
     cross_correlation,
@@ -87,8 +87,7 @@ _DEFAULT_METRICS = [
 # %% HELPERS
 
 
-def _safe(text: str) -> str:
-    return re.sub(r"[^\w\-]+", "_", text).strip("_")
+_safe = safe_name
 
 
 def _trim(arr: np.ndarray, t: np.ndarray, t_s: float, t_e: float) -> tuple:

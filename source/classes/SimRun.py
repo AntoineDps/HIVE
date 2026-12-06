@@ -1,10 +1,10 @@
-import re
 import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from source.function.name_utils import safe_name
 from source.function.save_pathing import save_pathing
 
 """
@@ -78,8 +78,7 @@ def get_solver(method: str):
 # %% SIMRUN
 
 
-def _safe_name(text: str) -> str:
-    return re.sub(r"[^\w\-]+", "_", text).strip("_")
+_safe_name = safe_name
 
 
 def _add_pto_power(dataset: pd.DataFrame):

@@ -1,7 +1,6 @@
 import copy
 import json
 import logging
-import re
 import time
 
 import matplotlib.pyplot as plt
@@ -37,8 +36,7 @@ log = logging.getLogger(__name__)
 # %% HELPERS
 
 
-def _safe(text: str) -> str:
-    return re.sub(r"[^\w\-]+", "_", text).strip("_")
+from source.function.name_utils import safe_name as _safe  # noqa: E402
 
 
 def _wave_params(obj) -> tuple:

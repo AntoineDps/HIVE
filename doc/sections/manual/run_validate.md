@@ -131,7 +131,7 @@ out/validated_case/<name>/
 
 - **run label**: `<model> | <method> <dt> <interp>`, where `<interp>` gives the interpolation of `restoring`, `excitation` and `cfd` as `lin` / `cub` / `nul` (e.g. `lin | RK4 0.05 linlinlin`)
 - **group**: the CFD case label (e.g. `Hs2p2_Te6p6_d120000_k-430000_example`), or `synthetic_<wave_type>_Hs<H>_Te<T>` for a synthetic wave
-- **CSV**: `<group>_<label>.csv` with the label made file-safe, e.g. `Hs2p2_Te6p6_d120000_k-430000_example_lin_RK4_0_05_linlinlin.csv`. For a synthetic wave, the group is followed by the PTO gains of the model, `_d<damping>_k<stiffness>` (`_d0_k0` without PTO), e.g. `synthetic_irr_Hs2p0_Te6p5_d120000_k0_lin_syn_RK4_0_05_linlinlin.csv`
+- **CSV**: `<group>_<label>.csv` with the label made file-safe (as every saved file: `.` → `p`, other characters such as spaces and `|` → `_`), e.g. `Hs2p2_Te6p6_d120000_k-430000_example_lin_RK4_0p05_linlinlin.csv`. For a synthetic wave, the group is followed by the PTO gains of the model, `_d<damping>_k<stiffness>` (`_d0_k0` without PTO), e.g. `synthetic_irr_Hs2p0_Te6p5_d120000_k0_lin_syn_RK4_0p05_linlinlin.csv`. Outputs saved before 12/2026 used `_` for `.` (`RK4_0_05`): `run_metric` still finds them
 
 ### time series (data/*.csv)
 
