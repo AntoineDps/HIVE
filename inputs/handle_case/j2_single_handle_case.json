@@ -5,9 +5,9 @@
     0
   ],
   "duration": null,
-  "hydro_sphere_pkl": "r5_m40",
+  "hydro_sphere_pkl": "r5_wd45_m50",
   "dt": 0.05,
-  "water_depth": 50,
+  "water_depth": 45,
   "wave_energy_fraction": 0.999,
   "n_wave_components": 100,
   "cases": [
