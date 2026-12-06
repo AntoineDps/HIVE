@@ -162,8 +162,8 @@ Columns marked *body* exist only for a case with a body.
 | `x` | m | Displacement *(body)* |
 | `xdot` | m/s | Velocity *(body)* |
 | `xddot` | m/s² | Acceleration *(body)* |
-| `fhyd_cfd` | N | Total fluid force from CFD *(body)* |
-| `ftot` | N | Total force on the body from CFD (`ForceTotal_z_N_`) *(body)* |
+| `fhyd_cfd` | N | Total fluid force from CFD (`ForceFluid_z_N_`): pressure and shear, no gravity, no PTO *(body)* |
+| `ftot` | N | Total force on the body from CFD (`ForceTotal_z_N_`) = fluid force + gravity: `fhyd_cfd − m g`, without the PTO force *(body)* |
 | `F_hyd` | N | Total fluid force role column (= `fhyd_cfd`), same name as in the models *(body)* |
 | `fd_pto`, `fs_pto`, `fpto` | N | PTO damping, spring and total force (`fpto = fd_pto + fs_pto`) *(body)* |
 | `Pd`, `Ps`, `Pabs` | W | Damping, spring and absorbed power (`Pabs = Pd + Ps`) *(body)* |
