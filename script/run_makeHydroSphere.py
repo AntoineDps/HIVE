@@ -2,6 +2,9 @@
 
 from source.classes.HydroSphere import HydroSphere
 from source.config import DATA_DIR, MODEL_DIR
+from source.function.log_utils import setup_logging
+
+setup_logging()  # HydroSphere reports (checks, passivity) go to the log
 
 
 """

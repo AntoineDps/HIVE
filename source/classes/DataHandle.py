@@ -1128,7 +1128,7 @@ class DataHandle:
 
                 series.append((data, var))
             else:
-                print(f"Warning: '{var}' not recognized")
+                log.warning(f"'{var}' not recognized")
 
         Plotter.plot_histogram(
             series,
@@ -1212,7 +1212,7 @@ class DataHandle:
 
                 series.append((data, obj.label))
             else:
-                print(f"Warning: '{variable}' not recognized")
+                log.warning(f"'{variable}' not recognized")
 
         Plotter.plot_histogram(
             series,

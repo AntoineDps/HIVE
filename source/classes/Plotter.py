@@ -1,9 +1,12 @@
+import logging
 import pickle
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 from source.function.save_pathing import save_pathing
+
+log = logging.getLogger(__name__)
 
 """
 # -------------------------------------------------------------------------
@@ -141,7 +144,7 @@ class Plotter:
         # reference, F_hyd in the models): warn only if no object has it
         for col in [x] + variables:
             if not any(col in obj.dataset.columns for obj in objs):
-                print(f"Warning: '{col}' not recognized")
+                log.warning(f"'{col}' not recognized")
 
         series = []
         for obj in objs:
@@ -321,7 +324,7 @@ class Plotter:
                     )
                 )
             else:
-                print(f"Warning: one of '{x}', '{y}', '{z}' not recognized")
+                log.warning(f"one of '{x}', '{y}', '{z}' not recognized")
 
         Plotter.plot_scatter3d(
             series,

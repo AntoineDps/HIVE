@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -12,6 +14,8 @@ from source.function.passify import (
     passivity_check_grid,
     passivity_enforcement,
 )
+
+log = logging.getLogger(__name__)
 
 """
 # -------------------------------------------------------------------------
@@ -284,7 +288,7 @@ class HydroSphere:
             H_fit = np.array([Cr @ np.linalg.solve(1j * wk * I - Ar, Br) for wk in self.w])
             nmse = float(np.mean(np.abs(H_fit - H) ** 2) / np.mean(np.abs(H) ** 2))
             passivity.update({"enforced": True, "dC_rel": rel})
-            print(
+            log.warning(
                 f"Radiation fit (order {best['order']}) not passive: min damping "
                 f"{re_min:.3g} N s/m at w = {w_min:.3g} rad/s -> enforced "
                 f"(|dC|/|C| = {rel:.3g}, NMSE {best['nmse']:.3g} -> {nmse:.3g})"
@@ -384,7 +388,7 @@ class HydroSphere:
 
     def print_checks(self):
         c = checks = self.checks()
-        print(
+        log.info(
             f"HydroSphere '{self.name}': {len(self.w)} frequencies "
             f"[{self.w[0]:.3f}, {self.w[-1]:.3f}] rad/s, water depth {self.water_depth}\n"
             f"  FK + diff vs total coefficient : max rel. error {c['coef_fk_diff_vs_total_max_rel']:.2e}\n"
@@ -600,7 +604,7 @@ class HydroSphere:
             "_mesh": mesh,  # kept for plot and export
         }
         self.panels["equilibrium_offset"] = self.equilibrium_offset(self.panels)
-        print(
+        log.info(
             f"Mesh generated: {mesh.nb_faces} panels (n_theta={n_theta}, n_phi={n_phi}), "
             f"equilibrium offset {self.panels['equilibrium_offset'] * 1e3:.2f} mm"
         )
@@ -675,11 +679,11 @@ class HydroSphere:
         if fmt == "gdf":
             out = path.with_suffix(".gdf")
             write_GDF(str(out), mesh.vertices, mesh.faces)
-            print(f"GDF mesh exported: {out}")
+            log.info(f"GDF mesh exported: {out}")
         elif fmt == "stl":
             out = path.with_suffix(".stl")
             write_STL(str(out), mesh.vertices, mesh.faces)
-            print(f"STL mesh exported: {out}")
+            log.info(f"STL mesh exported: {out}")
         else:
             raise ValueError(f"Unknown format '{fmt}'. Use 'gdf' or 'stl'.")
 
@@ -693,5 +697,5 @@ class HydroSphere:
         file_path = folder / f"{self.name}.pkl"
         with open(file_path, "wb") as f:
             pickle.dump(self, f)
-        print(f"HydroSphere saved: {file_path}")
+        log.info(f"HydroSphere saved: {file_path}")
         return folder
