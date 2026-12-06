@@ -40,6 +40,10 @@ Looks for runs in `out/validate_case/` instead of `out/validated_case/`, so it f
 1. The `group` argument of the `metric_stat` / `metric_scalar` plots is never used: one global figure is made for all metrics instead of one per metric group.
 2. With a single case, the standard deviation across cases is NaN (`model_stats.csv` `*_std`), so no ±std band is drawn in `metric_stat`.
 
+### `run_signals` (`script/run_signals.py`): signal 3 PTO not periodic
+
+The signal 3 PTO multisine has its own frequency step (period 343.2 s) but is evaluated on the wave time vector (period 327.4 s): the record does not hold a whole number of PTO periods, so the PTO spectrum leaks between its lines (`tper_pto_3`, `t_pto_3` computed but unused). Matters for frequency-domain identification with signal 3.
+
 ---
 
 ## Pipeline gaps
