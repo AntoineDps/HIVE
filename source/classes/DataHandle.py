@@ -272,9 +272,17 @@ class DataHandle:
                     len(gauges),
                 )
 
-            # cut the dataframe if NaNs exist
-            nan_row_idx = df_all.isna().any(axis=1).idxmax()
-            if df_all.isna().any().any():
+            # cut the dataframe at the first row with a NaN (record ended
+            # early in one of the files); a NaN in the first row leaves no data
+            nan_rows = df_all.isna().any(axis=1)
+            if nan_rows.any():
+                nan_row_idx = nan_rows.idxmax()
+                if nan_row_idx == df_all.index[0]:
+                    cols = list(df_all.columns[df_all.iloc[0].isna()])
+                    raise ValueError(
+                        f"{self.case}: NaN in the first row of the CFD data, "
+                        f"column(s) {cols}"
+                    )
                 df_all = df_all.loc[: nan_row_idx - 1]
 
             # cut transient
@@ -471,6 +479,17 @@ class DataHandle:
             fhd_lin: nonlinear hydrodynamic force not including radiation force, fhyd_cfd - fb_lin - fr_lin [deducted]
             fhd_lin_r: nonlinear hydrodynamic force including radiation force, fhyd_cfd - fb_lin [deducted]
         """
+
+        # the linear forces need the radius (fb_lin): taken from the
+        # HydroSphere when not given, an error when the two disagree
+        if hydro_sphere is not None:
+            if r is None:
+                r = hydro_sphere.r
+            elif not np.isclose(r, hydro_sphere.r):
+                raise ValueError(
+                    f"{self.case}: r = {r} differs from the HydroSphere radius "
+                    f"{hydro_sphere.r}"
+                )
 
         self.S_type = S_type
         self.gamma = gamma
