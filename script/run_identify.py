@@ -9,12 +9,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from source.config import INPUT_DIR, MODEL_DIR, OUT_DIR
-from source.classes.Objective import Objective
 from source.classes.DDFeed import DDFeed
 from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
 from source.classes.Model import Model
-from source.classes.Metric import Metric
 from source.function.fs_utils import rmtree_writable
 import source.classes.Viscous_drag as _viscous_drag
 import source.classes.Pi_gain as _pi_gain

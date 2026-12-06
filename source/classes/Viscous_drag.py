@@ -10,9 +10,7 @@ from scipy.optimize import minimize_scalar
 from tqdm import tqdm
 
 from source.classes.Objective import Objective
-from source.classes.DataHandle import DataHandle
 from source.classes.Plotter import Plotter
-from source.classes.Objective import Objective
 
 """
 # -------------------------------------------------------------------------
@@ -537,8 +535,6 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
                 """Build CSV using the simrun's clipped time as the axis."""
                 t_s = sr.dataset["t"].to_numpy()  # already clipped to valid window
                 t_ref = obj.dataset["t"].to_numpy()
-                # mask reference and force data to simrun window
-                mk_ref = (t_ref >= t_s[0]) & (t_ref <= t_s[-1])
                 t_out = t_s
 
                 x_sim = sr.dataset["x"].to_numpy()

@@ -2,7 +2,6 @@ import json
 import logging
 import copy
 
-import numpy as np
 import matplotlib.pyplot as plt
 
 from source.config import MODEL_DIR

@@ -3,7 +3,6 @@ from functools import lru_cache
 import numpy as np
 from scipy import signal
 import pandas as pd
-import matplotlib.pyplot as plt
 from scipy.interpolate import interp1d
 
 

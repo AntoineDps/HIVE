@@ -1,5 +1,4 @@
 import copy
-import json
 import logging
 import time
 
@@ -13,7 +12,7 @@ from tqdm import tqdm
 from source.config import DATA_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Model import Model
-from source.classes.Objective import Objective, OBJECTIVES
+from source.classes.Objective import Objective
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun, get_solver
 

@@ -12,7 +12,6 @@ from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Model import parse_n_wave_components
 from source.classes.Plotter import Plotter
-from source.classes.Wave import Wave
 
 """
 # -------------------------------------------------------------------------
