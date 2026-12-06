@@ -12,6 +12,7 @@ from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Model import parse_n_wave_components
 from source.classes.Plotter import Plotter
+from source.function.fs_utils import rmtree_retry
 
 """
 # -------------------------------------------------------------------------
@@ -274,19 +275,9 @@ def main():
             # close the log FileHandler before deleting — it holds run.log open
             _fh.close()
             logging.getLogger().removeHandler(_fh)
-            for attempt in range(5):
-                try:
-                    shutil.rmtree(run_dir)
-                    run_dir.mkdir(parents=True, exist_ok=True)
-                    break
-                except PermissionError as e:
-                    if attempt < 4:
-                        import time
-
-                        time.sleep(2)
-                    else:
-                        print(f"ERROR: could not erase after 5 attempts: {e}")
-                        return
+            if not rmtree_retry(run_dir):
+                return
+            run_dir.mkdir(parents=True, exist_ok=True)
             # reopen log file in the fresh folder
             _fh = logging.FileHandler(log_path, mode="w")
             _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
@@ -378,8 +369,8 @@ def main():
     log.info("Plotting %d/%d case(s)", len(data_to_plot), len(data))
 
     # new plot execution erase previous
-    if plots_dir.exists():
-        shutil.rmtree(plots_dir)
+    if not rmtree_retry(plots_dir):
+        return
     plots_dir.mkdir(parents=True, exist_ok=True)
 
     log.info("Generating plots: %s", [k for k, v in config.plot_options.items() if v])

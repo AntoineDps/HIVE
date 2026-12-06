@@ -13,7 +13,7 @@ from source.classes.DataHandle import DataHandle
 from source.classes.Model import Model
 from source.classes.SimRun import SimRun, get_solver
 from source.classes.Wave import Wave
-from source.function.fs_utils import rmtree_writable
+from source.function.fs_utils import rmtree_retry
 from source.function.name_utils import check_unique, safe_name
 from source.function.run_naming import (
     INTERP_CODE,
@@ -356,24 +356,8 @@ def main():
         ).strip()
 
         if answer == "1":
-            for attempt in range(5):
-                try:
-                    rmtree_writable(run_dir)
-                    log.info("Erased %s", run_dir)
-                    break
-                except PermissionError as e:
-                    if attempt < 4:
-                        log.warning(
-                            "Folder locked (OneDrive sync?), retrying in 2s... (%d/5)",
-                            attempt + 1,
-                        )
-                        import time
-
-                        time.sleep(2)
-                    else:
-                        log.error("Could not erase folder after 5 attempts: %s", e)
-                        log.error("Try pausing OneDrive sync and re-running.")
-                        return
+            if not rmtree_retry(run_dir):
+                return
         else:
             log.info("Stopped, nothing changed.")
             return

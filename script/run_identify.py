@@ -13,7 +13,7 @@ from source.classes.DDFeed import DDFeed
 from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
 from source.classes.Model import Model
-from source.function.fs_utils import rmtree_writable
+from source.function.fs_utils import rmtree_retry
 import source.classes.Viscous_drag as _viscous_drag
 import source.classes.Pi_gain as _pi_gain
 import source.classes.Linear_si as _linear_si
@@ -200,19 +200,9 @@ def main():
             # close log FileHandler before deleting — it holds run.log open
             _fh.close()
             logging.getLogger().removeHandler(_fh)
-            import time as _t
-
-            for attempt in range(5):
-                try:
-                    rmtree_writable(out_dir)
-                    out_dir.mkdir(parents=True, exist_ok=True)
-                    break
-                except PermissionError as e:
-                    if attempt < 4:
-                        _t.sleep(2)
-                    else:
-                        print(f"ERROR: could not erase after 5 attempts: {e}")
-                        return
+            if not rmtree_retry(out_dir):
+                return
+            out_dir.mkdir(parents=True, exist_ok=True)
             # reopen log in fresh folder
             _fh = logging.FileHandler(log_path, mode="w")
             _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))

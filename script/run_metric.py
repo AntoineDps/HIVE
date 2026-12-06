@@ -3,7 +3,6 @@ import json
 import logging
 import pickle
 import shutil
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +18,7 @@ from source.classes.Metric import Metric
 from source.classes.Model import Model
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun
-from source.function.fs_utils import rmtree_writable
+from source.function.fs_utils import rmtree_retry
 from source.function.name_utils import check_unique, legacy_safe_name, safe_name
 from source.function.run_naming import csv_prefix, run_label, synthetic_group
 from source.function.sea_state_utils import waveJ
@@ -307,28 +306,6 @@ def parse_args():
         help="Filename inside inputs/metric_case/ (default: %(default)s)",
     )
     return p.parse_args()
-
-
-def rmtree_retry(path: Path) -> bool:
-    """Erase a folder, retrying when it is locked (OneDrive sync)."""
-    if not path.exists():
-        return True
-    for attempt in range(5):
-        try:
-            rmtree_writable(path)
-            log.info("Erased %s", path)
-            return True
-        except PermissionError as e:
-            if attempt < 4:
-                log.warning(
-                    "Folder locked (OneDrive sync?), retrying in 2s... (%d/5)",
-                    attempt + 1,
-                )
-                time.sleep(2)
-            else:
-                log.error("Could not erase %s after 5 attempts: %s", path, e)
-                log.error("Try pausing OneDrive sync and re-running.")
-    return False
 
 
 def reopen_saved_figures(plots_dir: Path) -> list:
