@@ -158,6 +158,7 @@ w_max_pto_3 = 55
 n_pto_3 = 3000  # number of components
 amp_pto_3 = 10000
 phase_pto_3 = "random"
+seed_3 = 43  # fixed: the same file at every run (wave phases use 42)
 
 file_3 = OUT / "eta_multisine_fpto_multisin_signal_3.csv"
 
@@ -181,7 +182,7 @@ amps_pto_3 = np.full(n_pto_3, amp_pto_3)
 
 # generate
 # wave_3 = multisine(t_3, f_eta_3, amps_eta_3, phase=phase_eta_3, seed=42)
-pto_3 = multisine(t_3, f_pto_3, amps_pto_3, phase=phase_pto_3)
+pto_3 = multisine(t_3, f_pto_3, amps_pto_3, phase=phase_pto_3, seed=seed_3)
 pto_3 = np.clip(pto_3, -1e6, 1e6)
 
 # frequency domain
