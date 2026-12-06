@@ -529,6 +529,11 @@ class Model:
         Re-evaluate every force term over a recorded trajectory with
         interpolate=True, regardless of how the term was configured during
         integration. Returns {term.name: array} for all output columns.
+        The saved values are the forces applied by the solver: at a saved
+        time t_i a frozen input (interpolation null) holds its value at t_i,
+        which is what the interpolated input gives at t_i. Frozen and
+        interpolated inputs differ only at the intermediate solver stages
+        inside a step, which are not saved.
 
         With state-space radiation, also returns fr_lin, the total linear
         radiation force incl. added mass (same convention as DataHandle):
