@@ -44,10 +44,6 @@ Looks for runs in `out/validate_case/` instead of `out/validated_case/`, so it f
 
 `Model.from_config` reads `rho` and `g` from `model.json` (`body`) but the mass from the HydroSphere pickle (computed with the pickle's `rho`). If they differ, the body is no longer in equilibrium at rest (restoring force ≠ 0 at x = 0). No effect today: every model and pickle uses 1025 and 9.81.
 
-### BEM pickles: radiation fits not passive until regenerated
-
-Passivity is enforced by `HydroSphere.fit_radiation_ss` since 12/2026 (see [BEM data](manual/model.md#radiation-passivity)), but the pickles in `source/models/bem/` were built before: their radiation fits are slightly **not passive**, minimum damping −213 N·s/m (`r5_m*`) and −17 N·s/m (`r5_wd45_m*`) at ω ≈ 6.8 rad/s, i.e. 0.2 % / 0.02 % of the peak damping (≈ 9.7·10⁴ N·s/m), far above the wave band. Expected effect on results: negligible. Fix: rebuild each pickle with `script/run_makeHydroSphere.py`.
-
 ### `run_signals` (`script/run_signals.py`): signal 3 PTO not periodic
 
 The signal 3 PTO multisine has its own frequency step (period 343.2 s) but is evaluated on the wave time vector (period 327.4 s): the record does not hold a whole number of PTO periods, so the PTO spectrum leaks between its lines (`tper_pto_3`, `t_pto_3` computed but unused). Matters for frequency-domain identification with signal 3.
