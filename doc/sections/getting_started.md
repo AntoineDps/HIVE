@@ -4,7 +4,7 @@
 
 Depending on the run type the requirements can be:
 
-- environment **surrogate**
+- environment **surrogate**, created from `environment.yml` at the root of `code/`: `conda env create -f environment.yml`, then `conda activate surrogate`
 - A HydroSphere BEM pickle file (`r5_m40.pkl` is the project default) placed under `source/models/bem/<name_pkl>/<name_pkl>.pkl` for validation and/or identification  pipeline
 - A reference raw dataset folder placed under 'data/cfd/' for handle pipeline
 - A reference handled dataset (`.csv`) for validation and identification pipeline placed under `data/handled/`

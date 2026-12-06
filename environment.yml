@@ -1,0 +1,24 @@
+# HIVE conda environment.
+# Create:  conda env create -f environment.yml
+# Update:  conda env update -f environment.yml --prune
+# Versions: the ones the code was last tested with (12/2026, Windows 11).
+name: surrogate
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - numpy=2.3.5
+  - scipy=1.16.3
+  - pandas=2.3.3
+  - matplotlib=3.10.8
+  - tqdm=4.67.1
+  - joblib=1.5.2
+  - pip
+  - pip:
+      - capytaine==2.3.1      # panel mesh (HydroSphere.make_mesh)
+      - cvxpy==1.9.2          # radiation passivity enforcement (installs the CLARABEL solver)
+      - mkdocs-material==9.7.7  # documentation (mkdocs build / gh-deploy)
+      # linear_si scheme (on hold) and helper scripts (run_eta2f, run_f2v, run_mat2cfd)
+      - control==0.10.2
+      - nfoursid==1.0.2
+      - h5py==3.16.0
