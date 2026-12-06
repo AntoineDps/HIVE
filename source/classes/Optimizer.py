@@ -110,17 +110,28 @@ class Optimizer:
         return result
 
     def _run_base_sim(self, obj, interpolation):
-        """Run the base model without viscous drag."""
+        """Run the base model without viscous drag (drag term removed even if
+        the base model has one)."""
         eta_t = obj.dataset["t"].to_numpy()
         eta_values = obj.dataset["eta"].to_numpy()
+        md = self.model_def
+        if md["force_terms"].get("drag") is not None:
+            if not getattr(self, "_warned_base_drag", False):
+                log.warning(
+                    "Base model has drag %s: removed for the base (no drag) run",
+                    md["force_terms"]["drag"],
+                )
+                self._warned_base_drag = True
+            md = copy.deepcopy(md)
+            md["force_terms"]["drag"] = None
         # wave components saved with the handled CFD case (DataHandle)
         wc = (
             obj.wave_components()
-            if Model.needs_wave_components(self.model_def)
+            if Model.needs_wave_components(md)
             else None
         )
         model = Model.from_config(
-            self.model_def,
+            md,
             self.hydro_sphere,
             eta_t,
             eta_values,
