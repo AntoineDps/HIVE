@@ -92,6 +92,10 @@ V_sub: submerged volume below the free surface. A_WP: waterplane area at the fre
 |---|---|---|---|
 | `"state_space"` | F = −(Cr·z + Dr·ẋ), matrices from `HydroSphere`, added mass `ma_inf` folded into the left-hand side (m + ma_inf)·ẍ | state space, radiation states z integrated with the body | `fr_damp` (damping/memory part), `fr_lin` = `fr_damp` − ma_inf·ẍ (total, output only) |
 
+#### Radiation passivity
+
+The state space is fitted (when the HydroSphere pickle is built, `script/run_makeHydroSphere.py`) to the kernel \(H(i\omega) = B(\omega) + i\omega\,(A(\omega) - A_\infty)\): lowest stable order with NMSE ≤ `rad_tol`. A physical radiation force never gives energy to the body: \(\mathrm{Re}\,H(i\omega) = B(\omega) \geq 0\) at every frequency. The fit does not guarantee it, so it is checked up to 100 times the WAMIT frequency range and, if needed, enforced (`source/function/passify.py`, LMI as Faedo et al. 2021, needs `cvxpy`): the poles (Ar, Br) are kept and Cr is replaced by \(B_r^T P\), with \(P \succ 0\), \(A_r^T P + P A_r \preceq 0\) (positive-real / KYP lemma: passive by construction), choosing the \(P\) that changes the fitted kernel least over the WAMIT frequencies. The result is printed and stored in the pickle (`rad_fit["passivity"]`). On the r5 sphere: Cr changes by 0.1–1.7 %, the fit NMSE by < 6 %.
+
 ### `fk`
 
 Froude-Krylov: dynamic incident-wave pressure only. The static part is the `restoring` term.

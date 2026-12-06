@@ -7,6 +7,11 @@ from scipy import signal
 from scipy.linalg import expm
 
 from source.function.get_ccPIgains import get_ccPIgains
+from source.function.passify import (
+    check_passivity,
+    passivity_check_grid,
+    passivity_enforcement,
+)
 
 """
 # -------------------------------------------------------------------------
@@ -236,8 +241,11 @@ class HydroSphere:
         lowest stable order with error <= rad_tol is kept; if none reaches
         rad_tol, the stable fit with the lowest error. (Taking the lowest
         error regardless of order tends to add spurious, almost undamped
-        poles that only fit noise.) Stores self.rad_ss {Ar, Br, Cr, Dr} and
-        self.rad_fit (order, error, kernel and fit) for plots."""
+        poles that only fit noise.) The kept fit is then made passive if it
+        is not (Re H_fit >= 0 checked up to 100 x the WAMIT frequency range;
+        C corrected by the KYP-lemma LMI of passify.py, poles unchanged).
+        Stores self.rad_ss {Ar, Br, Cr, Dr} and self.rad_fit (order, error,
+        kernel and fit, passivity) for plots."""
         H = self.B + 1j * self.w * (self.ma - self.ma_inf)
         fits = []
         for order in range(1, n_state + 1):
@@ -255,17 +263,47 @@ class HydroSphere:
         best = ok[0] if ok else min(fits, key=lambda f: f["nmse"])
 
         Ar, Br, Cr, Dr = signal.tf2ss(best["num"], best["den"])
+        Br, Cr = Br.ravel(), Cr.ravel()
+
+        # passivity: Re H_fit(iw) >= 0 at every w (else the radiation term can
+        # feed energy to the body). Not guaranteed by the fit: enforced on C
+        # (passify.py, KYP lemma), A and B (poles) unchanged.
+        w_chk = passivity_check_grid(self.w)
+        passive, re_min, w_min = check_passivity(Ar, Br, Cr, w_chk)
+        passivity = {"passive_fit": passive, "min_damping_fit": re_min, "w_min": w_min}
+        H_fit, nmse = best["H_fit"], best["nmse"]
+        if not passive:
+            Cr, rel = passivity_enforcement(Ar, Br, Cr, self.w)
+            ok, re_min_new, _ = check_passivity(Ar, Br, Cr, w_chk)
+            if not ok:
+                raise RuntimeError(
+                    f"Radiation fit still not passive after enforcement "
+                    f"(min damping {re_min_new:.3g})"
+                )
+            I = np.eye(Ar.shape[0])
+            H_fit = np.array([Cr @ np.linalg.solve(1j * wk * I - Ar, Br) for wk in self.w])
+            nmse = float(np.mean(np.abs(H_fit - H) ** 2) / np.mean(np.abs(H) ** 2))
+            passivity.update({"enforced": True, "dC_rel": rel})
+            print(
+                f"Radiation fit (order {best['order']}) not passive: min damping "
+                f"{re_min:.3g} N s/m at w = {w_min:.3g} rad/s -> enforced "
+                f"(|dC|/|C| = {rel:.3g}, NMSE {best['nmse']:.3g} -> {nmse:.3g})"
+            )
+        else:
+            passivity["enforced"] = False
+
         self.rad_ss = {
             "Ar": Ar,
-            "Br": Br.ravel(),
-            "Cr": Cr.ravel(),
+            "Br": Br,
+            "Cr": Cr,
             "Dr": float(Dr.ravel()[0]),
         }
         self.rad_fit = {
             "order": best["order"],
-            "nmse": best["nmse"],
+            "nmse": nmse,
             "H_ref": H,
-            "H_fit": best["H_fit"],
+            "H_fit": H_fit,
+            "passivity": passivity,
         }
 
     def rad_ss_irf(self, t):
@@ -338,6 +376,7 @@ class HydroSphere:
             ),
             "rad_order": self.rad_fit["order"],
             "rad_fit_nmse": self.rad_fit["nmse"],
+            "rad_passivity_enforced": self.rad_fit.get("passivity", {}).get("enforced"),
             "ma_inf_over_half_rhoV": float(
                 self.ma_inf / (0.5 * self.rho * 2 / 3 * np.pi * self.r**3)
             ),
@@ -351,7 +390,8 @@ class HydroSphere:
             f"  FK + diff vs total coefficient : max rel. error {c['coef_fk_diff_vs_total_max_rel']:.2e}\n"
             f"  FK + diff IRF vs F2T total IRF : NRMSE {c['irf_fk_diff_vs_f2t_nrmse']:.2e}\n"
             f"  Python total IRF vs F2T IRF    : NRMSE {c['irf_python_total_vs_f2t_nrmse']:.2e}\n"
-            f"  radiation state space          : order {c['rad_order']}, NMSE {c['rad_fit_nmse']:.2e}\n"
+            f"  radiation state space          : order {c['rad_order']}, NMSE {c['rad_fit_nmse']:.2e}, "
+            f"passivity enforced: {c['rad_passivity_enforced']}\n"
             f"  A_inf / (0.5 rho V)            : {c['ma_inf_over_half_rhoV']:.3f} "
             f"(floating hemisphere: 1.000)"
         )
