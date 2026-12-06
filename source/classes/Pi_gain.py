@@ -172,8 +172,9 @@ def _eval_grid_point(
 def _analytical_gains(opt, case: dict) -> tuple:
     """
     Complex conjugate control optimal gains using HydroSphere.pi_gain(T).
-    Kp = B_rad(ωe)  →  B_pto
-    Ki = K_hs - ωe²·(m + ma(ωe))  →  K_pto
+    Kp = B_rad(ωe)                    →  B_pto
+    Ki = ωe²·(m + ma(ωe)) - K_hs      →  K_pto  (< 0 below resonance)
+    (get_ccPIgains; PTO force -B_pto·ẋ - K_pto·x, ωe = 2π/Te)
     """
     Te = case.get("Te")
     if Te is None:
