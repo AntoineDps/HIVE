@@ -127,7 +127,8 @@ class SimRun:
         early_stop_fn=None,
     ):
         """
-        Integrate model from t0 to t_end at fixed step dt.
+        Integrate model from t0 to t_end at fixed step dt (the last whole
+        step before t_end: never past the input records).
 
         early_stop_fn : optional callable (t, X, eta_val) -> bool
             Called after each step. Return True to stop the simulation early.
@@ -135,7 +136,11 @@ class SimRun:
             Negligible overhead when provided; None disables the check entirely.
         """
         X = model.initial_state(x0, xdot0)
-        n_steps = int(round((t_end - t0) / dt))
+        # whole steps that fit in [t0, t_end] (rounded down): every solver
+        # stage stays inside the input records (eta, CFD forces), no
+        # extrapolation. The run ends up to one dt before t_end when the
+        # duration is not a multiple of dt.
+        n_steps = int(np.floor((t_end - t0) / dt + 1e-9))
 
         t_hist = np.round(t0 + np.arange(n_steps + 1) * dt, decimals=10)
         X_hist = np.empty((n_steps + 1, len(X)))

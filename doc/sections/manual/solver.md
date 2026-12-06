@@ -23,7 +23,7 @@ All fields are required.
 | Field | Type | Options / values | Description |
 |---|---|---|---|
 | `method` | `string` | `"euler"`, `"rk2"`, `"rk4"` (any case) | Fixed-step integration method |
-| `dt` | `float` | any positive float (s) | Fixed timestep |
+| `dt` | `float` | any positive float (s) | Fixed timestep. The run covers the whole steps that fit in the input record (η, CFD forces): it ends up to one `dt` before the record end when the duration is not a multiple of `dt`, so no input is ever extrapolated |
 | `interpolation` | `dict` | keys `"restoring"`, `"excitation"`, `"cfd"`, all required — values `"linear"`, `"cubic"`, `null` | How measured inputs are read inside a time step. See [interpolation](#interpolation-options) |
 
 In `run_validate`, the solver appears in the run label and the CSV name as `<method> <dt> <interp>`, with the three interpolation options as `lin` / `cub` / `nul` in the order restoring, excitation, cfd (e.g. `RK4 0.05 linlinlin`). Two solvers with the same method, `dt` and interpolation are an error.
