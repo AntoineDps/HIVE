@@ -359,95 +359,36 @@ class HydroSphere:
 
     # %% PI GAINS
 
-    def PI_map(self, T, H, save_path="PI_map"):
-        # initialize
-        PI_map_Kp = pd.DataFrame(index=H, columns=T)
-        PI_map_Ki = pd.DataFrame(index=H, columns=T)
-        rows_PI = []
+    def PI_map(self, T, H=None, save_path="PI_map", show=False):
+        """
+        Optimal PI gains (complex-conjugate control) against the wave period:
+        <save_path>.png (Kp and Ki vs T) and <save_path>.csv (T, Kp, Ki).
+        The gains depend on the period only (linear hydrodynamics), not on
+        the wave height: H is accepted for old callers and ignored.
+        show=False: the figure is saved and closed (no blocking window).
+        """
+        T = np.sort(np.atleast_1d(np.asarray(T, dtype=float)))
+        Kp, Ki = np.array([self.pi_gain(t) for t in T]).T
 
-        # get Ki, Kp
-        for h in H:
-            for t in T:
-                Kp, Ki = self.pi_gain(t)
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+        for ax, gain, name in ((axes[0], Kp, "Kp"), (axes[1], Ki, "Ki")):
+            ax.plot(T, gain, marker="o")
+            ax.set_xlabel("T [s]")
+            ax.set_ylabel(name)
+            ax.set_title(f"Optimal {name} vs period (independent of H)")
+            ax.grid(True)
+        fig.tight_layout()
 
-                # store Ki, Kp
-                PI_map_Kp.loc[h, t] = Kp
-                PI_map_Ki.loc[h, t] = Ki
-
-                rows_PI.append(
-                    {
-                        "T": t,
-                        "H": h,
-                        "Kp": Kp,
-                        "Ki": Ki,
-                    }
-                )
-
-        # plot
-        df_plot = pd.DataFrame(rows_PI)
-
-        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-
-        # Kp subplot
-        sc1 = axes[0].scatter(
-            df_plot["T"],
-            df_plot["H"],
-            c=df_plot["Kp"],
-            cmap="viridis",
-            s=100,
+        save_path = Path(save_path)
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path.with_name(save_path.name + ".png"), dpi=300)
+        pd.DataFrame({"T": T, "Kp": Kp, "Ki": Ki}).to_csv(
+            save_path.with_name(save_path.name + ".csv"), index=False
         )
-
-        axes[0].set_xlabel("T")
-        axes[0].set_ylabel("H")
-        axes[0].set_title("Optimal Kp")
-
-        for _, row in df_plot.iterrows():
-            axes[0].text(
-                row["T"],
-                row["H"],
-                f"{row['Kp']:.2g}",
-                ha="center",
-                va="bottom",
-                fontsize=8,
-            )
-
-        cbar1 = fig.colorbar(sc1, ax=axes[0])
-        cbar1.set_label("Kp")
-
-        # Ki subplot
-        sc2 = axes[1].scatter(
-            df_plot["T"],
-            df_plot["H"],
-            c=df_plot["Ki"],
-            cmap="viridis",
-            s=100,
-        )
-
-        axes[1].set_xlabel("T")
-        axes[1].set_ylabel("H")
-        axes[1].set_title("Optimal Ki")
-
-        for _, row in df_plot.iterrows():
-            axes[1].text(
-                row["T"],
-                row["H"],
-                f"{row['Ki']:.2g}",
-                ha="center",
-                va="bottom",
-                fontsize=8,
-            )
-
-        cbar2 = fig.colorbar(sc2, ax=axes[1])
-        cbar2.set_label("Ki")
-
-        # finalize & save
-        plt.tight_layout()
-        plt.savefig(save_path + ".png", dpi=300)
-        plt.show()
-        plt.close(fig)
-
-        PI_map_Kp.to_csv(save_path + "_Kp.csv")
-        PI_map_Ki.to_csv(save_path + "_Ki.csv")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
 
     def pi_gain(self, T):
         """
