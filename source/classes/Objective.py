@@ -36,6 +36,11 @@ def _interp(simrun, ref_obj, variable: str) -> tuple:
     y_sim_data = simrun.dataset[variable].to_numpy()
     # mask reference to simrun valid window
     mask = (t_ref >= t_sim[0]) & (t_ref <= t_sim[-1])
+    if not mask.any():
+        raise ValueError(
+            f"objective: simulation window [{t_sim[0]:.2f}, {t_sim[-1]:.2f}] s does "
+            f"not overlap the reference [{t_ref[0]:.2f}, {t_ref[-1]:.2f}] s"
+        )
     t_ref_v = t_ref[mask]
     y_sim = np.interp(t_ref_v, t_sim, y_sim_data)
     y_ref = ref_obj.dataset[variable].to_numpy()[mask]
@@ -132,6 +137,11 @@ class Objective:
     fn: Callable = field(default=None, repr=False)
 
     def __post_init__(self):
+        if self.direction not in ("minimize", "maximize"):
+            raise ValueError(
+                f"objective direction must be 'minimize' or 'maximize', got "
+                f"{self.direction!r}"
+            )
         if self.fn is None:
             if self.name not in OBJECTIVES:
                 hint = (
