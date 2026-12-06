@@ -7,7 +7,7 @@ The available handle data tests are listed and summarized in the table below:
 | test 0 | handle single CFD case | case out_Case_65_20_120000_-430000 | -- | r5_m40.pkl |
 | test 1 | handle multi CFD case | cases out_Case_65_20_120000_-430000 and out_Case_80_20_140000_-480000_example | -- | r5_m40.pkl |
 
-Run with `python -m script.run_handle_data --case <test>.json`.
+Run with `python -m script.run_handle_data --case <test>.json`. Besides the processed data, check the `<case>_force_check` plot: CFD vs linear BEM total fluid force and their residual (about 0.2 of the CFD force standard deviation for these cases).
 
 ## test 0: single case handling
 

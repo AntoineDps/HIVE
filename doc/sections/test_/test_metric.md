@@ -2,7 +2,7 @@
 
 The metric tests are directly associated with the validation tests, with one metric test per validation test. The test description can be found in the [validate test](test_validate.md) section. Here are presented the metric input `.json`. Synthetic-wave tests use a model reference (there is no CFD data).
 
-Run with `python -m script.run_metric --case test_<n>_metric.json`.
+Run with `python -m script.run_metric --case test_<n>_metric.json`. Each run writes the metric CSVs, the figures, and the PDF report `metric/report.pdf` in `out/validated_case/<validated case>/` (see [run_metric](../manual/run_metric.md#output)). Test 12 (2 cases) also gives the Te × Hs maps and the across-case pages of the report.
 
 | test | validated case | reference |
 |---|---|---|
