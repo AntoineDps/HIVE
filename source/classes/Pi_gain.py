@@ -160,8 +160,8 @@ def _eval_grid_point(
         label=f"B={B:.0f} K={K:.0f}",
         early_stop_fn=early_stop_fn,
     )
-    expected = int(round((eta_t[-1] - eta_t[0]) / solver_cfg["dt"])) + 1
-    if len(sr.dataset) < expected * 0.5:
+    # any stability stop = unstable gains (a partial run is not comparable)
+    if sr.stopped_early:
         return np.nan
     return _compute_power(sr, target, t_warmup, t_causal)
 
@@ -323,8 +323,8 @@ def _run_sim_pto(
         label=f"{case['label']} | B={B:.0f} K={K:.0f}",
         early_stop_fn=early_stop_fn,
     )
-    expected = int(round((eta_t[-1] - eta_t[0]) / opt.solver_cfg["dt"])) + 1
-    return None if len(sr.dataset) < expected * 0.5 else sr
+    # any stability stop = unstable gains (a partial run is not comparable)
+    return None if sr.stopped_early else sr
 
 
 # %% DDFEED — DATA PREPARATION

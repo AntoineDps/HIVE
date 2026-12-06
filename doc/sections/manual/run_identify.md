@@ -303,7 +303,7 @@ The synthetic wave is generated at the solver `dt`, at the BEM water depth of th
 | `B_init` | `float` | midpoint of `[B_min, B_max]` | any float [N·s/m] | No | Initial value for the `"opt"` optimiser |
 | `K_init` | `float` | midpoint of `[K_min, K_max]` | any float [N/m] | No | Initial value for the `"opt"` optimiser |
 | `objective` | `dict` | `{"name": "mean_Pabs", "direction": "maximize"}` | `"name"`: `"mean_Pabs"` or `"mean_Pd"`; `"direction"`: `"maximize"` only | No | Power target to maximize (see the note above on choosing it); any other value stops the run |
-| `stability` | `dict` | `{"enabled": false, "r": 5.0}` | `enabled`: `true` / `false` · `r`: float (m) | No | Early-stop check: aborts integration if \(|x - \eta| > r\). `r` defaults to buoy radius if not set |
+| `stability` | `dict` | `{"enabled": false, "r": 5.0}` | `enabled`: `true` / `false` · `r`: float (m) | No | Early-stop check: aborts integration if \(|x - \eta| > r\). `r` defaults to buoy radius if not set. A run that stops early, at any time, counts as unstable (no power, never selected) |
 | `n_jobs` | `int` | `1` | any integer · `-1` = all CPU cores | No | Parallel workers for `"grid"` search via joblib |
 
 The `"analytical"` method is based on linear potential flow theory and hence limited to regular waves. For irregular waves the energy period is used.

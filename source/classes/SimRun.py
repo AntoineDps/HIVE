@@ -109,6 +109,7 @@ class SimRun:
         self.dataset = dataset
         self.label = label
         self.sim_time = sim_time  # wall-clock integration time in seconds
+        self.stopped_early = False  # set by simulate when early_stop_fn fired
 
     @classmethod
     def simulate(
@@ -133,6 +134,8 @@ class SimRun:
             Called after each step. Return True to stop the simulation early.
             Used for stability checks (e.g. buoy fully submerged or out of water).
             Negligible overhead when provided; None disables the check entirely.
+            The returned SimRun has stopped_early = True when it fired before
+            the last step.
         """
         X = model.initial_state(x0, xdot0)
         # whole steps that fit in [t0, t_end] (rounded down): every solver
@@ -146,6 +149,7 @@ class SimRun:
         X_hist[0] = X
 
         wall_start = time.perf_counter()
+        stopped_early = False
 
         for i in range(1, n_steps + 1):
             X, _ = solver.step(model, t_hist[i - 1], X, dt)
@@ -155,6 +159,7 @@ class SimRun:
                 if early_stop_fn(t_hist[i], X, eta_val):
                     X_hist = X_hist[: i + 1]
                     t_hist = t_hist[: i + 1]
+                    stopped_early = i < n_steps
                     break
 
         sim_time = time.perf_counter() - wall_start
@@ -173,7 +178,9 @@ class SimRun:
             dataset[col] = values
 
         _add_pto_power(dataset)
-        return cls(dataset, label, sim_time=sim_time)
+        run = cls(dataset, label, sim_time=sim_time)
+        run.stopped_early = stopped_early
+        return run
 
     def clip(self, t_warmup: float = 0.0, t_causal: float = 0.0) -> "SimRun":
         """
