@@ -14,7 +14,7 @@ from source.classes.Model import Model
 from source.classes.SimRun import SimRun, get_solver
 from source.classes.Wave import Wave
 from source.function.fs_utils import rmtree_writable
-from source.function.name_utils import safe_name
+from source.function.name_utils import check_unique, safe_name
 
 """
 # -------------------------------------------------------------------------
@@ -321,6 +321,7 @@ def resolve_wave_sources(wave_sources: list, solvers: list, water_depth) -> list
         else:
             log.warning("Unknown wave_source type '%s', skipping", kind)
 
+    check_unique([r["group"] for r in runs], "wave case name")
     return runs
 
 

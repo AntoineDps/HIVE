@@ -85,7 +85,7 @@ Every method uses the valid window only: the first `t_warmup` and last `t_causal
 | Field | Type | Options / values | Multiple entry (list) | Description |
 |---|---|---|---|---|
 | `scheme` | `string` | `"viscous_drag"` | No | Identification scheme |
-| `waves_train` | `string` | Handled data folder name under `data/handled/` | Yes. All entries are loaded and merged into a single flat pool of wave cases; a folder that cannot be loaded stops the run | Identification data (CFD cases with a body) |
+| `waves_train` | `string` | Handled data folder name under `data/handled/` | Yes. All entries are loaded and merged into a single flat pool of wave cases; a folder that cannot be loaded, or two cases with the same label, stop the run | Identification data (CFD cases with a body) |
 | `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag. Its PTO is always replaced by the reference PTO (`{"stiffness": "cfd", "damping": "cfd"}`, a warning is logged if it differed), also in the written `model.json`. Required: its `model.json` must exist and define `body.hydro_sphere_pkl`, otherwise the run stops at config loading |
 | `scheme_params` | `dict` | see [`scheme_params`](#scheme_params) below | No | Scheme-specific parameters |
 | `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings (`method`, `dt`, `interpolation`, all required) |

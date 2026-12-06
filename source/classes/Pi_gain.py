@@ -48,6 +48,7 @@ SELF_LOADING = True
 # %% HELPERS
 
 
+from source.function.name_utils import check_unique  # noqa: E402
 from source.function.name_utils import safe_name as _safe  # noqa: E402
 
 
@@ -288,6 +289,7 @@ def _load_wave_sources(waves_train: list, solver_cfg: dict, water_depth) -> list
             raise ValueError(f"Unknown wave source type: '{src_type}'")
         cases.extend(loaded)
         log.info("Loaded %d case(s) from '%s'", len(loaded), src_type)
+    check_unique([c["label"] for c in cases])
     return cases
 
 

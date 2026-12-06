@@ -20,7 +20,7 @@ from source.classes.Model import Model
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun
 from source.function.fs_utils import rmtree_writable
-from source.function.name_utils import legacy_safe_name, safe_name
+from source.function.name_utils import check_unique, legacy_safe_name, safe_name
 from source.function.sea_state_utils import waveJ
 
 """
@@ -212,6 +212,7 @@ def resolve_groups(wave_sources: list) -> list:
         else:
             log.warning("Unknown wave_source type '%s', skipping", kind)
 
+    check_unique([r["group"] for r in runs], "wave case name")
     return runs
 
 

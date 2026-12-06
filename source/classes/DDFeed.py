@@ -2,6 +2,7 @@ import logging
 
 from source.config import DATA_DIR
 from source.classes.DataHandle import DataHandle
+from source.function.name_utils import check_unique
 
 """
 # -------------------------------------------------------------------------
@@ -39,6 +40,7 @@ def load_training_data(waves_train: list) -> list:
         raise RuntimeError(
             "Could not load training data:\n  " + "\n  ".join(failed)
         )
+    check_unique([obj.label for obj in data])
     return data
 
 

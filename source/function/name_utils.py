@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 
 
 def safe_name(text: str) -> str:
@@ -9,6 +10,17 @@ def safe_name(text: str) -> str:
     "lin_RK4_0p05_linlinlin"). Used for every saved file and CSV column name.
     """
     return re.sub(r"[^\w\-]+", "_", str(text).replace(".", "p")).strip("_")
+
+
+def check_unique(names, what: str = "case label"):
+    """Raise if names (labels used as keys and in file names) contain
+    duplicates: two cases with one name would overwrite each other."""
+    dup = sorted(n for n, c in Counter(names).items() if c > 1)
+    if dup:
+        raise ValueError(
+            f"duplicate {what}(s) {dup}: two cases would share their results and "
+            "output files. Remove one, or give the cases different tags."
+        )
 
 
 def legacy_safe_name(text: str) -> str:

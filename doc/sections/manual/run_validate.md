@@ -74,7 +74,7 @@ All fields are required, and unknown keys are errors.
 | Field | Type | Multiple entry (list) | Description |
 |---|---|---|---|
 | `models` | `dict` | Yes. All entries are simulated | Models to validate. Each dict has exactly a `"name"` key pointing to a folder under `source/models/`. See [Model](model.md) |
-| `wave_sources` | `dict` | Yes. All entries are loaded and run independently | Wave elevation sources. See [`wave_sources`](#wave_sources) |
+| `wave_sources` | `dict` | Yes. All entries are loaded and run independently; two waves with the same group name (below) stop the run | Wave elevation sources. See [`wave_sources`](#wave_sources) |
 | `solvers` | `dict` | Yes. All entries are run for every `(model, wave)` pair | Simulation solver settings. See [Solver](solver.md). Two solvers with the same method, `dt` and interpolation are an error |
 | `eta_inputs` | `dict` | Yes | Wave elevation given to the model. Only `{"type": "true"}` (the measured or generated elevation) is implemented |
 | `simulation` | `dict` | Yes | Simulation type. Only `{"type": "closed_loop"}` is implemented |
