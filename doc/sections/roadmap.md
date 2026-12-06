@@ -44,6 +44,13 @@ Looks for runs in `out/validate_case/` instead of `out/validated_case/`, so it f
 
 `Model.from_config` reads `rho` and `g` from `model.json` (`body`) but the mass from the HydroSphere pickle (computed with the pickle's `rho`). If they differ, the body is no longer in equilibrium at rest (restoring force ≠ 0 at x = 0). No effect today: every model and pickle uses 1025 and 9.81.
 
+### Radiation state space not checked for passivity (`HydroSphere.fit_radiation_ss`)
+
+The fit keeps the lowest stable order within tolerance, but does not check passivity: the fitted radiation damping \(\mathrm{Re}\,H_{fit}(i\omega)\) must be \(\geq 0\) at every frequency, otherwise the radiation term can feed energy to the body. Checked 12/2026 on every BEM pickle (order 4): **not passive**, minimum damping −213 N·s/m (`r5_m*`) and −17 N·s/m (`r5_wd45_m*`) at ω ≈ 6.8 rad/s, i.e. 0.2 % / 0.02 % of the peak damping (≈ 9.7·10⁴ N·s/m), far above the wave band. Expected effect on results: negligible, but not guaranteed for other bodies or fits.
+`source/function/passify.py` (LMI passivity enforcement, Faedo et al. 2021; needs `cvxpy`) is unused and breaks on the 1-D `Br`, `Cr` stored by the HydroSphere.
+
+Possible fixes: (1) in the order selection, keep the lowest order that is stable **and** passive (check \(\mathrm{Re}\,H_{fit} \geq 0\) on a dense frequency grid); (2) enforce passivity on the chosen fit with `passify.py` (reshape `Br`, `Cr` to 2-D) or by a constrained fit.
+
 ### `run_signals` (`script/run_signals.py`): signal 3 PTO not periodic
 
 The signal 3 PTO multisine has its own frequency step (period 343.2 s) but is evaluated on the wave time vector (period 327.4 s): the record does not hold a whole number of PTO periods, so the PTO spectrum leaks between its lines (`tper_pto_3`, `t_pto_3` computed but unused). Matters for frequency-domain identification with signal 3.
