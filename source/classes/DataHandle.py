@@ -739,8 +739,20 @@ class DataHandle:
 
     @property
     def label(self):
+        """Case name from the measured Hs and Te (2 decimals) and the PTO
+        gains and tag, e.g. Hs2p03_Te5p87_d120000_k-430000. Used as key and
+        in output file names."""
+        return self._label(decimals=2)
+
+    @property
+    def legacy_label(self):
+        """Label before 12/2026 (Hs and Te with 1 decimal): to find outputs
+        saved then."""
+        return self._label(decimals=1)
+
+    def _label(self, decimals):
         def _f(v: float) -> str:
-            return f"{float(v):.1f}".replace(".", "p")
+            return f"{float(v):.{decimals}f}".replace(".", "p")
 
         parts = [
             f"Hs{_f(self.wave_params.Hs[0])}",

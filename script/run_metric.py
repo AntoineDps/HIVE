@@ -399,11 +399,17 @@ def load_existing_simruns(
             for s in config.solvers:
                 label = run_label(m, s)
                 csv = data_dir / f"{safe_name(prefix)}_{safe_name(label)}.csv"
-                if not csv.exists():  # saved before the "." -> "p" rule
-                    old = data_dir / (
-                        f"{legacy_safe_name(prefix)}_{legacy_safe_name(label)}.csv"
-                    )
-                    csv = old if old.exists() else csv
+                # outputs saved before 12/2026: "." -> "_" rule, and CFD
+                # group names with Hs and Te at 1 decimal
+                prefixes = [prefix]
+                if run["reference"] is not None:
+                    prefixes.append(run["reference"].legacy_label)
+                candidates = [csv] + [
+                    data_dir / f"{rule(p)}_{rule(label)}.csv"
+                    for p in prefixes
+                    for rule in (safe_name, legacy_safe_name)
+                ]
+                csv = next((c for c in candidates if c.exists()), csv)
                 if csv.exists():
                     result = SimRun.load(csv, label=label)
                     g = groups.setdefault(

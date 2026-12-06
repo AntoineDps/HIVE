@@ -172,12 +172,12 @@ The base model with `"drag": "viscous"`, renamed after the config, and the ident
       "c_v_global": 27912.7,
       "metric_global": 0.868,
       "metric_label": "rmse_x",
-      "c_v_per_case": {"Hs2p2_Te6p6_d120000_k-430000_example": 27912.7},
-      "metric_per_case": {"Hs2p2_Te6p6_d120000_k-430000_example": 0.868},
+      "c_v_per_case": {"Hs2p23_Te6p58_d120000_k-430000_example": 27912.7},
+      "metric_per_case": {"Hs2p23_Te6p58_d120000_k-430000_example": 0.868},
       "c_v_mean": 27912.7,
       "c_v_std": 0.0,
       "identification_elapsed_s": {
-        "per_case": {"Hs2p2_Te6p6_d120000_k-430000_example": 20.1},
+        "per_case": {"Hs2p23_Te6p58_d120000_k-430000_example": 20.1},
         "global": 19.8
       }
     }

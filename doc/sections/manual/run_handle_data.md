@@ -103,13 +103,13 @@ Each entry in `cases`:
 
 The case folder read in `data/cfd/` is `out_Case_<T>_<H>[_<damping>_<stiffness>][_<tag>]`, with `T` and `H` written without the dot (e.g. `out_Case_65_20_120000_-430000_example`, `out_Case_66_20_emptybasin`).
 
-Each case is assigned a label, built from the **measured** \(H_s\) and \(T_e\) and the case parameters. The label is used as the series label in plots and as the group name in `run_validate` and `run_metric`:
+Each case is assigned a label, built from the **measured** \(H_s\) and \(T_e\) (2 decimals, 1 before 12/2026) and the case parameters. The label is used as the series label in plots and as the group name in `run_validate` and `run_metric`:
 
 ```
-Hs{Hs}p{dec}_Te{Te}p{dec}[_d{damping}_k{stiffness}][_{tag}]
+Hs{Hs}p{2 dec}_Te{Te}p{2 dec}[_d{damping}_k{stiffness}][_{tag}]
 ```
 
-Example: `Hs2p2_Te6p6_d120000_k-430000_example`. The processed CSV files are named after the nominal `H` and `T` of the config instead (e.g. `Hs2p0_Te6p5_d120000_k-430000_example_data.csv`).
+Example: `Hs2p23_Te6p58_d120000_k-430000_example`. The processed CSV files are named after the nominal `H` and `T` of the config instead (e.g. `Hs2p0_Te6p5_d120000_k-430000_example_data.csv`).
 
 #### `plot_options`
 
