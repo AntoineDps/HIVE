@@ -8,7 +8,12 @@ import pandas as pd
 
 from scipy.signal import welch
 
-from source.function.error_utils import metricError, cross_correlation, inst_phase_diff
+from source.function.error_utils import (
+    metricError,
+    cross_correlation,
+    inst_phase_diff,
+    circular_stats_deg,
+)
 from source.classes.Plotter import Plotter
 
 """
@@ -60,6 +65,11 @@ PEAK_SIDES = ("crest", "trough")
 # Welch spectra of x and xdot: segment length [s] (Hann window, 50 % overlap);
 # the whole record when shorter. Frequency resolution 2*pi / WELCH_SEGMENT_S.
 WELCH_SEGMENT_S = 200.0
+
+# instantaneous (Hilbert) phase: discarded within this many reference periods
+# (mean zero up-crossing period) of each end of the record, where the Hilbert
+# phase is unreliable (error ~3 deg one period in, ~1 deg two periods in)
+PHASE_EDGE_PERIODS = 2
 
 
 # plotted scalar metrics (scalar, stat and grid plots)
@@ -202,8 +212,24 @@ def _corr_arrays(y_sim: np.ndarray, y_ref: np.ndarray, t_ref: np.ndarray) -> tup
     return cross_correlation(y_sim, y_ref, dt)
 
 
-def _inst_phase_array(y_sim: np.ndarray, y_ref: np.ndarray) -> np.ndarray:
-    return inst_phase_diff(y_sim, y_ref)
+def _mean_period(y: np.ndarray, t: np.ndarray) -> float:
+    """Mean zero up-crossing period of y - mean(y) (NaN if < 2 crossings)."""
+    yc = y - np.mean(y)
+    up = np.flatnonzero((yc[:-1] < 0) & (yc[1:] >= 0)) + 1
+    return float((t[up[-1]] - t[up[0]]) / (len(up) - 1)) if len(up) > 1 else np.nan
+
+
+def _inst_phase_array(y_sim: np.ndarray, y_ref: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Instantaneous phase difference [deg], wrapped, positive = model lags.
+    NaN within PHASE_EDGE_PERIODS reference periods of each end of the record,
+    where the Hilbert phase is unreliable (it uses the whole record and the
+    FFT joins the two ends)."""
+    deg = inst_phase_diff(y_sim, y_ref)
+    T = _mean_period(y_ref, t)
+    if np.isfinite(T):
+        edge = PHASE_EDGE_PERIODS * T
+        deg[(t < t[0] + edge) | (t > t[-1] - edge)] = np.nan
+    return deg
 
 
 # %% SCALAR COMPUTATION
@@ -277,9 +303,8 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
 
     # instantaneous phase scalars
     for tag, ys, yr in [("x", x_sim, x_ref), ("xdot", xdot_sim, xdot_ref)]:
-        deg = _inst_phase_array(ys, yr)
-        m[f"phase_mean_deg_{tag}"] = float(np.mean(deg))
-        m[f"phase_std_deg_{tag}"] = float(np.std(deg))
+        deg = _inst_phase_array(ys, yr, t_ref)
+        m[f"phase_mean_deg_{tag}"], m[f"phase_std_deg_{tag}"] = circular_stats_deg(deg)
 
     return m
 
@@ -350,8 +375,8 @@ class Metric:
 
                 phase_data[label] = {
                     "t": t_ref,
-                    "x_deg": _inst_phase_array(x_sim, x_ref),
-                    "xdot_deg": _inst_phase_array(xdot_sim, xdot_ref),
+                    "x_deg": _inst_phase_array(x_sim, x_ref, t_ref),
+                    "xdot_deg": _inst_phase_array(xdot_sim, xdot_ref, t_ref),
                 }
 
                 spec_data[label] = {
@@ -764,6 +789,7 @@ class Metric:
                 for v, (key, var) in enumerate([("x_deg", "x"), ("xdot_deg", "xdot")]):
                     ax = axes[r * 2 + v, c]
                     deg = data["phase"][label][key]
+                    deg = deg[np.isfinite(deg)]  # record ends are NaN
                     rad = np.radians(deg % 360)
                     ax.hist(rad, bins=np.linspace(0, 2 * np.pi, 37), alpha=0.7)
                     ax.set_title(f"{label[:20]}\n{var} — {group[:15]}", fontsize=7)

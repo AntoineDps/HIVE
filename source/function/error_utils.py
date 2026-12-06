@@ -120,14 +120,38 @@ def inst_phase_diff(y_sim: np.ndarray, y_ref: np.ndarray) -> np.ndarray:
 
     Returns
     -------
-    phase_deg : np.ndarray — phase_sim - phase_ref in degrees (same length as inputs)
-                Positive = simulation leads reference.
-                Negative = simulation lags reference.
+    phase_deg : np.ndarray — phase_ref - phase_sim in degrees, wrapped to
+                (-180, 180] (same length as inputs).
+                Positive = simulation lags reference (same sign as the
+                cross-correlation lag).
+                Negative = simulation leads reference.
+                Wrapped, not unwrapped: one bad sample (envelope near zero)
+                would otherwise shift all later samples by 360 deg.
+                Average it with circular_stats_deg, not np.mean.
                 The rose plot (polar histogram) of this array shows the
                 distribution of instantaneous phase tracking error.
+                The Hilbert phase is unreliable within about 2 periods of
+                each end of the record (see Metric).
     """
     from scipy.signal import hilbert
 
     phi_sim = np.angle(hilbert(y_sim))
     phi_ref = np.angle(hilbert(y_ref))
-    return np.degrees(np.unwrap(phi_sim - phi_ref))
+    return np.degrees(np.angle(np.exp(1j * (phi_ref - phi_sim))))
+
+
+def circular_stats_deg(deg: np.ndarray) -> tuple:
+    """
+    Circular mean and circular standard deviation of angles in degrees
+    (NaN ignored). mean = arg(mean(e^{i theta})), std = sqrt(-2 ln R) with
+    R = |mean(e^{i theta})|. Insensitive to the 360 deg wrap: e.g. 179 and
+    -179 average to 180, not 0. Returns (nan, nan) when no finite angle.
+    """
+    d = np.radians(np.asarray(deg, dtype=float))
+    d = d[np.isfinite(d)]
+    if d.size == 0:
+        return np.nan, np.nan
+    z = np.mean(np.exp(1j * d))
+    R = min(abs(z), 1.0)
+    std = np.sqrt(-2.0 * np.log(R)) if R > 0 else np.inf
+    return float(np.degrees(np.angle(z))), float(np.degrees(std))

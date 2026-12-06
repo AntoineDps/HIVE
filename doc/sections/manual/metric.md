@@ -24,10 +24,10 @@ The scalar metrics are computed on the coarser of the model and reference time g
 | `dist_std_{tag}` | x, xdot, fpto, Pabs | `std(sim − ref)` — error standard deviation | same as signal |
 | `dist_var_{tag}` | x, xdot, fpto, Pabs | `var(sim − ref)` — error variance | same as signal² |
 | `dist_min_error_{tag}`, `dist_max_error_{tag}` | x, xdot, fpto, Pabs | `min(sim − ref)`, `max(sim − ref)` — range of the error | same as signal |
-| `phase_lag_s_{tag}` | x, xdot | Lag [s] at peak of cross-correlation between sim and ref | s |
+| `phase_lag_s_{tag}` | x, xdot | Lag [s] at peak of cross-correlation between sim and ref, positive = model lags | s |
 | `corr_peak_{tag}` | x, xdot | Peak cross-correlation coefficient (−1 to 1) | — |
-| `phase_mean_deg_{tag}` | x, xdot | Mean instantaneous phase difference (Hilbert-based) | deg |
-| `phase_std_deg_{tag}` | x, xdot | Std of instantaneous phase difference | deg |
+| `phase_mean_deg_{tag}` | x, xdot | Circular mean of the instantaneous phase difference (Hilbert-based), positive = model lags | deg |
+| `phase_std_deg_{tag}` | x, xdot | Circular std of the instantaneous phase difference | deg |
 | `peak_{side}_error_mean_{tag}` | crest, trough: x, xdot, fpto | mean of the per-peak errors \(e_i = p_{sim,i} - p_{ref,i}\) — peak bias (see [Peak metrics](#peak-metrics)) | same as signal |
 | `peak_{side}_error_std_{tag}` | same | std of \(e_i\) | same as signal |
 | `peak_{side}_error_var_{tag}` | same | var of \(e_i\) | same as signal² |
@@ -112,7 +112,7 @@ These are not scalar metrics but are saved alongside them for plotting.
 | File | Columns | Description |
 |---|---|---|
 | `cross_corr_<group>.csv` | `lag_s`, `ref_x`, `ref_xdot`, `{model}_x`, `{model}_xdot` | Normalised cross-correlation vs lag for each model |
-| `inst_phase_<group>.csv` | `t`, `{model}_x_deg`, `{model}_xdot_deg` | Instantaneous phase difference [deg] vs time |
+| `inst_phase_<group>.csv` | `t`, `{model}_x_deg`, `{model}_xdot_deg` | Instantaneous phase difference [deg] vs time, in (−180°, 180°], positive = model lags; empty (NaN) within 2 periods of each end |
 | `peaks_<group>.csv` | `t`, `signal`, `side`, `ref_t`, `ref`, `{model}_t`, `{model}`, `{model}_error` | Paired peaks: one row per reference cycle peak — cycle start `t`, peak times `*_t`, peak heights, error |
 | `spectrum_<group>.csv` | `w`, `ref_x`, `ref_xdot`, `{model}_x`, `{model}_xdot` | Welch power spectral density of x [m²·s/rad] and ẋ [m²/s/rad] vs ω [rad/s] |
 
@@ -128,7 +128,7 @@ Welch power spectral density of x and ẋ for the reference and each model, on t
 
 **`time_ratio`**: values > 1 mean the solver runs faster than real time. Read from the `time_ratio` column written by `run_validate`.
 
-**`phase_lag_s` / `corr_peak`**: computed from normalised cross-correlation over the full clipped window. Phase lag is positive when the model leads the reference.
+**`phase_lag_s` / `corr_peak`**: computed from normalised cross-correlation over the full clipped window. Phase lag is positive when the model lags the reference.
 
-**`phase_mean_deg` / `phase_std_deg`**: Hilbert-transform-based instantaneous phase difference. Meaningful only for near-monochromatic signals (regular waves); interpret with caution for irregular seas.
+**`phase_mean_deg` / `phase_std_deg`**: instantaneous phase difference \(\Delta\varphi = \varphi_{ref} - \varphi_{sim}\) from the Hilbert transform, wrapped to (−180°, 180°]; positive when the model lags, as `phase_lag_s` (a lag \(\tau\) at period \(T\) gives \(360\,\tau/T\) degrees). Averaged with circular statistics: mean \(= \arg \overline{e^{i\Delta\varphi}}\), std \(= \sqrt{-2 \ln R}\) with \(R = |\overline{e^{i\Delta\varphi}}|\), so a single 360° jump (where the wave envelope is near zero) does not bias them. The first and last 2 reference periods (mean zero up-crossing period, `PHASE_EDGE_PERIODS`) are discarded: the Hilbert transform uses the whole record, and its phase is wrong near the ends (up to tens of degrees in the first period). Meaningful mainly for near-monochromatic signals (regular waves); for irregular seas the spread is large by nature.
 
