@@ -84,10 +84,13 @@ class Wave:
         t=None,
         energy_fraction=DEFAULT_ENERGY_FRACTION,
         water_depth="deep",
+        seed=None,
     ):
         """
-        Constructor for Wave class
+        Constructor for Wave class. seed: random phases of an irregular wave
+        (int: the same wave at every run, None: new phases each time).
         """
+        self.seed = seed
         self.T = T
         self.H = H
         self.type = type  # 'irr' for irregular, 'regular' for regular waves
@@ -133,7 +136,9 @@ class Wave:
 
             # wave elevation
             # freq="w": self.w is angular frequency (S2eta defaults to "f")
-            self.t, self.eta, self.phi, self.A = S2eta(self.w, self.S, self.t, freq="w")
+            self.t, self.eta, self.phi, self.A = S2eta(
+                self.w, self.S, self.t, freq="w", seed=self.seed
+            )
 
             # energy flux
             self.J = waveJ(self.T, self.H, self.type, water_depth=water_depth)
@@ -336,6 +341,7 @@ class Wave:
             "T": _num(self.T),
             "H": _num(self.H),
             "gamma": _num(self.gamma),
+            "seed": self.seed,
             "t_end": _num(self.t_end),
             "dt": _num(self.dt),
             "energy_fraction": self.energy_fraction,
