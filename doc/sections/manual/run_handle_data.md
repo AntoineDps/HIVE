@@ -25,7 +25,7 @@ When the output folder already exists, the script prompts:
 [4] remake figures only    — reuse processed CSVs, regenerate plots
 ```
 
-Option `[4]` is useful when tuning plot parameters without reprocessing data.
+Option `[4]` is useful when tuning plot parameters without reprocessing data. Figures are saved and closed, never shown during a run: option `[3]` reopens them.
 
 ### what it does
 
@@ -58,22 +58,14 @@ Option `[4]` is useful when tuning plot parameters without reprocessing data.
       "H": 2.0,
       "damping": 120000,
       "stiffness": -430000,
-      "tag": "example",
-      "plot": true
+      "tag": "example"
     }
   ],
-  "plot_options": {
-    "sea_state": true,
-    "power": true,
-    "dynamics": true,
-    "hydro": true,
-    "3d": true,
-    "variable": ["fe_lin", "x"]
-  }
+  "variable": ["fe_lin", "x"]
 }
 ```
 
-All fields are required.
+All fields are required (config and each case), and unknown keys are errors.
 
 | Field | Type | Description |
 |---|---|---|
@@ -86,7 +78,7 @@ All fields are required.
 | `wave_energy_fraction` | `float` | Energy fraction kept by the wave decomposition (frequency band around the peak), e.g. `0.999` |
 | `n_wave_components` | `int` \| `"all"` | Number of largest wave components used for the dynamic pressure of the CFD-side panel force `f_fk_nl_x` |
 | `cases` | `list[dict]` | List of cases to process (see [`cases`](#cases)) |
-| `plot_options` | `dict` | Controls which plots are generated (see [`plot_options`](#plot_options)) |
+| `variable` | `list` | Extra time series plots of named columns from `_data.csv`, e.g. `["fe_lin", "x"]`. A sub-list overlays its columns on one figure. `[]` for none. See [Plots](#plots) |
 
 #### `cases`
 
@@ -98,8 +90,7 @@ Each entry in `cases`:
 | `H` | `float` | yes | Wave height from the CFD folder name (m) |
 | `damping` | `int` \| `null` | yes | PTO damping coefficient (N·s/m). `null` for a wave-only case |
 | `stiffness` | `int` \| `null` | yes | PTO stiffness coefficient (N/m). Use negative for spring-like reactive control. `null` for a wave-only case |
-| `tag` | `string` \| `null` | no | Optional suffix appended to the CFD folder name and output label |
-| `plot` | `bool` | no | Whether to include this case in plots. Default: `true` |
+| `tag` | `string` \| `null` | yes | Optional suffix appended to the CFD folder name and output label, `null` for none |
 
 The case folder read in `data/cfd/` is `out_Case_<T>_<H>[_<damping>_<stiffness>][_<tag>]`, with `T` and `H` written without the dot (e.g. `out_Case_65_20_120000_-430000_example`, `out_Case_66_20_emptybasin`).
 
@@ -111,18 +102,21 @@ Hs{Hs}p{2 dec}_Te{Te}p{2 dec}[_d{damping}_k{stiffness}][_{tag}]
 
 Example: `Hs2p23_Te6p58_d120000_k-430000_example`. The processed CSV files are named after the nominal `H` and `T` of the config instead (e.g. `Hs2p0_Te6p5_d120000_k-430000_example_data.csv`).
 
-#### `plot_options`
+#### Plots
 
-| Field | Type | Description |
-|---|---|---|
-| `sea_state` | `bool` | Spectrum realization (one figure, one subplot per wave: FFT, filtered FFT, Welch and theoretical JONSWAP), elevation time series, measured vs recomposed elevation per case, and sea state grid |
-| `power` | `bool` | Absorbed power time series, power grid, and accumulated energy |
-| `dynamics` | `bool` | Displacement, velocity time series, and phase plot (x vs ẋ) |
-| `hydro` | `bool` | Hydrodynamic force breakdown: draft, linear forces, CFD forces, linear vs nonlinear comparisons |
-| `3d` | `bool` | 3D scatter of displacement, velocity, and wave elevation |
-| `variable` | `list of strings` | One time-series plot per named column from `_data.csv`, e.g. `["fe_lin", "x"]`. A sub-list overlays its columns on one figure. `[]` for none |
+The standard plots are always made for every case, with no switch; `variable` only adds plots. Every figure is saved to `plots/` (PNG, and a pickle to reopen it interactively) and closed.
 
-`power`, `dynamics`, `hydro` and `3d` need the body motion: they are skipped (warning) for wave-only cases.
+| Plot | Content |
+|---|---|
+| sea state | Spectrum realization (one figure, one subplot per wave: FFT, filtered FFT, Welch and theoretical JONSWAP), elevation time series, measured vs recomposed elevation per case, and sea state grid |
+| power | Absorbed power time series, power grid, and accumulated energy |
+| dynamics | Displacement, velocity time series, and phase plot (x vs ẋ) |
+| hydro | Hydrodynamic force breakdown: draft, linear forces, CFD forces, linear vs nonlinear comparisons |
+| 3d | 3D scatter of displacement, velocity, and wave elevation |
+| force check | Per case: total fluid force from CFD `fhyd_cfd` vs linear BEM `fhyd_lin`, and the residual `fhyd_cfd − fhyd_lin` with its RMS relative to the standard deviation of `fhyd_cfd` (the force holds the static buoyancy, so its RMS would hide the error). Checks the processing (sign, mass, units) and shows how nonlinear the case is |
+| variable | One time series plot per case and `variable` entry |
+
+power, dynamics, hydro, 3d and force check need the body motion: they are skipped for wave-only cases.
 
 ---
 
@@ -145,6 +139,7 @@ data/handled/<name>/
     ├── <label>_power.png / .pkl
     ├── <label>_dynamics.png / .pkl
     ├── <label>_hydro.png / .pkl
+    ├── <label>_force_check.png / .pkl
     └── <label>_<variable>.png / .pkl
 ```
 

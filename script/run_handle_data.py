@@ -42,7 +42,9 @@ from source.function.fs_utils import rmtree_retry
 #   same w rows as the spectrum in wave.csv (energy band).
 # - [wg_positions.csv]: gauge number and x position (several gauges only);
 #   the other gauges are the eta_wg<i> columns of data.csv.
-# - [plot.png or plot.pkl]: plot image and pickle for active reload.
+# - [plots/]: plot images (.png) and pickles for active reload (.pkl), saved
+#   and closed (nothing shown; rerun option [3] reopens them). Standard plots
+#   always made (STANDARD_PLOTS), plus the time series listed in "variable".
 #
 # Dependencies:
 # - [DataHandle.py]: Class
@@ -59,17 +61,24 @@ from source.function.log_utils import setup_logging  # noqa: E402
 setup_logging()  # before any capytaine import, see log_utils
 log = logging.getLogger(__name__)
 
-# maps a "plot_options" key to the DataHandle classmethod that handles it.
-PLOT_DISPATCH = {
+# standard plots, always made: (name, DataHandle function). Those in BODY_PLOTS
+# need the body motion/forces: skipped for wave-only cases (empty basin)
+STANDARD_PLOTS = {
     "sea_state": DataHandle.plot_seastate,
     "power": DataHandle.plot_power,
     "dynamics": DataHandle.plot_dynamics,
     "hydro": DataHandle.plot_hydro,
     "3d": DataHandle.scatter3d,
-    "variable": DataHandle.plot_variable,
+    "force_check": DataHandle.plot_force_check,
 }
-# plots that need the body motion/forces: skipped for wave-only cases (empty basin)
-BODY_PLOTS = {"power", "dynamics", "hydro", "3d"}
+BODY_PLOTS = {"power", "dynamics", "hydro", "3d", "force_check"}
+
+CONFIG_KEYS = {
+    "wave_type", "cut_time", "duration", "hydro_sphere_pkl", "dt",
+    "water_depth", "wave_energy_fraction", "n_wave_components", "cases",
+    "variable",
+}
+CASE_KEYS = {"T", "H", "damping", "stiffness", "tag"}
 
 # %% FUNCTIONS AND CLASSES
 
@@ -87,13 +96,26 @@ class CaseConfig:
     wave_energy_fraction: float  # energy band kept by the decomposition
     n_wave_components: Optional[int]  # components of the CFD-side FK force (None = all)
     cases: list
-    plot_options: dict
+    variable: list  # extra time series plots ([] = none)
 
 
 def load_config(config_path: Path) -> CaseConfig:
-    """Read a run config from a JSON (.json) file."""
+    """Read a run config from a JSON (.json) file: every key required, no
+    unknown key (config and each case)."""
     with open(config_path, "r") as f:
         raw = json.load(f)
+    entries = [(raw, CONFIG_KEYS, "handle config")] + [
+        (c, CASE_KEYS, f"case {i}") for i, c in enumerate(raw.get("cases", []))
+    ]
+    for entry, keys, where in entries:
+        unknown, missing = set(entry) - keys, keys - set(entry)
+        if unknown or missing:
+            raise ValueError(
+                f"{where}: unknown key(s) {sorted(unknown) or 'none'}, missing "
+                f"key(s) {sorted(missing) or 'none'}. Expected: {sorted(keys)}"
+            )
+    if not isinstance(raw["variable"], list):
+        raise ValueError('handle config: "variable" must be a list ([] for none)')
 
     return CaseConfig(
         wave_type=raw["wave_type"],
@@ -107,7 +129,7 @@ def load_config(config_path: Path) -> CaseConfig:
             raw["n_wave_components"], "handle case"
         ),
         cases=raw["cases"],
-        plot_options=raw["plot_options"],
+        variable=raw["variable"],
     )
 
 
@@ -186,18 +208,49 @@ def process_case(
     return data
 
 
-def filter_cases(data: list, cases: list) -> list:
-    """Keep only the cases whose entry has "plot": true (the default when omitted)."""
-    wanted = {
-        (c["T"], c["H"], c["damping"], c["stiffness"], c.get("tag"))
-        for c in cases
-        if c.get("plot", True)
-    }
-    return [
-        obj
-        for obj in data
-        if (obj.T_case, obj.H_case, obj.damping, obj.stiffness, obj.tag) in wanted
-    ]
+def make_plots(data: list, plots_dir: Path, variable: list):
+    """Every standard plot, then one time series per case and "variable"
+    entry. Each plot function's figures are saved by it, then closed; a
+    failing plot is logged and the others go on."""
+    plots_dir.mkdir(parents=True, exist_ok=True)
+    jobs = []
+    for plot_name, fn in STANDARD_PLOTS.items():
+        objs = data
+        if plot_name in BODY_PLOTS:
+            objs = [o for o in data if o.has_body]
+            if len(objs) < len(data):
+                log.info(
+                    "    '%s' needs body motion/forces: skipped for wave-only case(s) %s",
+                    plot_name,
+                    [o.label for o in data if not o.has_body],
+                )
+            if not objs:
+                continue
+        jobs.append((plot_name, lambda fn=fn, objs=objs: fn(objs, save_path=plots_dir, name=None)))
+    # variable: one plot per case and entry, named {label}_{tag}; a sub-list
+    # overlays its columns on one figure
+    for obj in data:
+        for cols, tag in DataHandle.variable_entries(variable):
+            jobs.append((
+                f"variable {obj.label} {tag}",
+                lambda obj=obj, cols=cols, tag=tag: DataHandle.plot_line(
+                    [obj],
+                    y=cols[0] if len(cols) == 1 else cols,
+                    ylabel=cols[0] if len(cols) == 1 else "Value",
+                    title=f"{obj.label} — {' vs '.join(cols)}",
+                    save_path=plots_dir,
+                    name=obj.label,
+                    suffix=tag,
+                ),
+            ))
+    for what, job in jobs:
+        log.info("  Plotting: %s", what)
+        try:
+            job()
+        except Exception as e:
+            log.error("  plot failed [%s]: %s", what, e)
+        finally:
+            plt.close("all")
 
 
 def reopen_saved_figures(plots_dir: Path):
@@ -229,10 +282,10 @@ def main():
 
     config = load_config(config_path)
     log.info(
-        "Loaded config from %s (%d cases, plot_options=%s)",
+        "Loaded config from %s (%d cases, variable=%s)",
         config_path,
         len(config.cases),
-        config.plot_options,
+        config.variable,
     )
 
     run_dir = DATA_DIR / "handled" / config_path.stem
@@ -254,10 +307,9 @@ def main():
     _root.addHandler(_fh)
     log.info("=== run_handle_data ===")
     log.info(
-        "Config: %s  (%d case(s))  plot_options=%s",
+        "Config: %s  (%d case(s))",
         config_path.stem,
         len(config.cases),
-        [k for k, v in config.plot_options.items() if v],
     )
 
     do_process = True
@@ -284,10 +336,9 @@ def main():
             logging.getLogger().addHandler(_fh)
             log.info("=== run_handle_data ===")
             log.info(
-                "Config: %s  (%d case(s))  plot_options=%s",
+                "Config: %s  (%d case(s))",
                 config_path.stem,
                 len(config.cases),
-                [k for k, v in config.plot_options.items() if v],
             )
         elif answer == "3":
             reopen_saved_figures(plots_dir)
@@ -361,63 +412,12 @@ def main():
         log.error("No cases available to plot.")
         return
 
-    # plot
-    data_to_plot = filter_cases(data, config.cases)
-    if not data_to_plot:
-        log.warning('No cases have "plot": true, nothing to plot.')
-        return
-    log.info("Plotting %d/%d case(s)", len(data_to_plot), len(data))
-
-    # new plot execution erase previous
+    # plot (a new plot execution erases the previous one)
+    log.info("Plotting %d case(s)", len(data))
     if not rmtree_retry(plots_dir):
         return
-    plots_dir.mkdir(parents=True, exist_ok=True)
-
-    log.info("Generating plots: %s", [k for k, v in config.plot_options.items() if v])
-    for plot_name, active in config.plot_options.items():
-        if isinstance(active, bool) and not active:
-            continue
-        if plot_name not in PLOT_DISPATCH:
-            log.warning(
-                "plot_option '%s' is enabled but not implemented yet, skipping",
-                plot_name,
-            )
-            continue
-        log.info("  Plotting: %s", plot_name)
-        fn = PLOT_DISPATCH[plot_name]
-        objs = data_to_plot
-        if plot_name in BODY_PLOTS:
-            objs = [o for o in data_to_plot if o.has_body]
-            if len(objs) < len(data_to_plot):
-                log.warning(
-                    "    '%s' needs body motion/forces: skipped for wave-only case(s) %s",
-                    plot_name,
-                    [o.label for o in data_to_plot if not o.has_body],
-                )
-            if not objs:
-                continue
-
-        if plot_name == "variable":
-            # one plot per case and entry, named {label}_{tag}
-            # a sub-list overlays its columns on one figure
-            for obj in data_to_plot:
-                for cols, tag in DataHandle.variable_entries(active):
-                    DataHandle.plot_line(
-                        [obj],
-                        y=cols[0] if len(cols) == 1 else cols,
-                        ylabel=cols[0] if len(cols) == 1 else "Value",
-                        title=f"{obj.label} — {' vs '.join(cols)}",
-                        save_path=plots_dir,
-                        name=obj.label,
-                        suffix=tag,
-                    )
-        elif isinstance(active, bool):
-            fn(objs, save_path=plots_dir, name=None)
-        else:
-            fn(objs, active, save_path=plots_dir, name=None)
-
+    make_plots(data, plots_dir, config.variable)
     log.info("Done.")
-    plt.show()
 
 
 if __name__ == "__main__":

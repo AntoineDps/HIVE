@@ -16,27 +16,18 @@
       "H": 2.0,
       "damping": 120000,
       "stiffness": -430000,
-      "tag": null,
-      "plot": true
+      "tag": null
     },
     {
       "T": 8.0,
       "H": 2.0,
       "damping": 140000,
       "stiffness": -480000,
-      "tag": null,
-      "plot": true
+      "tag": null
     }
   ],
-  "plot_options": {
-    "sea_state": true,
-    "power": true,
-    "dynamics": true,
-    "hydro": true,
-    "3d": true,
-    "variable": [
-      "fe_lin",
-      "x"
-    ]
-  }
+  "variable": [
+    "fe_lin",
+    "x"
+  ]
 }

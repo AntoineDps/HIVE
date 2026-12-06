@@ -16,56 +16,43 @@
       "H": 2.0,
       "damping": null,
       "stiffness": null,
-      "tag": "emptybasin",
-      "plot": true
+      "tag": "emptybasin"
     },
     {
       "T": 7.5,
       "H": 1.0,
       "damping": null,
       "stiffness": null,
-      "tag": "emptybasin",
-      "plot": true
+      "tag": "emptybasin"
     },
     {
       "T": 9.0,
       "H": 4.0,
       "damping": null,
       "stiffness": null,
-      "tag": "emptybasin",
-      "plot": true
+      "tag": "emptybasin"
     },
     {
       "T": 10.5,
       "H": 1.0,
       "damping": null,
       "stiffness": null,
-      "tag": "emptybasin",
-      "plot": true
+      "tag": "emptybasin"
     },
     {
       "T": 10.5,
       "H": 2.0,
       "damping": null,
       "stiffness": null,
-      "tag": "emptybasin",
-      "plot": true
+      "tag": "emptybasin"
     },
     {
       "T": 10.5,
       "H": 4.0,
       "damping": null,
       "stiffness": null,
-      "tag": "emptybasin",
-      "plot": true
+      "tag": "emptybasin"
     }
   ],
-  "plot_options": {
-    "sea_state": true,
-    "power": false,
-    "dynamics": false,
-    "hydro": false,
-    "3d": false,
-    "variable": []
-  }
+  "variable": []
 }

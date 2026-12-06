@@ -1102,6 +1102,39 @@ class DataHandle:
         # total fluid force CFD (incl mass) vs BEM
         DataHandle.plot_line(objs, y="force_cfd_vs_bem", save_path=save_path, name=name)
 
+    @staticmethod
+    def plot_force_check(objs, save_path=None, name=None):
+        """
+        Total fluid force, CFD vs linear BEM, one figure per case: fhyd_cfd
+        and fhyd_lin on top, residual fhyd_cfd - fhyd_lin below, with the
+        residual RMS relative to the CFD force standard deviation (the force
+        holds the static buoyancy, a large mean that its RMS would include).
+        Checks the processing (sign, mass, units) and shows how nonlinear the
+        case is.
+        name is unused (one file per case, named by the case label).
+        """
+        for obj in objs:
+            ds = obj.dataset
+            t, f_cfd, f_lin = ds["t"], ds["fhyd_cfd"], ds["fhyd_lin"]
+            res = f_cfd - f_lin
+            std_cfd = float(np.std(f_cfd))
+            rel = float(np.sqrt(np.mean(res**2))) / std_cfd if std_cfd > 0 else np.nan
+            fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
+            ax1.plot(t, f_cfd, color="k", lw=1.0, label="fhyd_cfd (CFD)")
+            ax1.plot(t, f_lin, lw=1.0, alpha=0.8, label="fhyd_lin (BEM)")
+            ax1.set_ylabel("Force [N]")
+            ax1.legend(fontsize=8)
+            ax1.grid(True, alpha=0.4)
+            ax2.plot(t, res, color="tab:red", lw=0.8)
+            ax2.axhline(0, color="k", lw=0.6)
+            ax2.set_xlabel("t [s]")
+            ax2.set_ylabel("fhyd_cfd - fhyd_lin [N]")
+            ax2.set_title(f"residual: RMS / std(fhyd_cfd) = {rel:.3f}", fontsize=9)
+            ax2.grid(True, alpha=0.4)
+            fig.suptitle(f"Total fluid force, CFD vs linear BEM  —  {obj.label}")
+            plt.tight_layout()
+            Plotter._save(fig, save_path, obj.label, "force_check")
+
     def distri_data(
         self,
         variables=None,

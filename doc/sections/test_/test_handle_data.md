@@ -34,21 +34,10 @@ This test handles and processes the single CFD case out_Case_65_20_120000_-43000
       "H": 2.0,
       "damping": 120000,
       "stiffness": -430000,
-      "tag": null,
-      "plot": true
+      "tag": null
     }
   ],
-  "plot_options": {
-    "sea_state": true,
-    "power": true,
-    "dynamics": true,
-    "hydro": true,
-    "3d": true,
-    "variable": [
-      "fe_lin",
-      "x"
-    ]
-  }
+  "variable": ["fe_lin", "x"]
 }
 ```
 
@@ -77,28 +66,16 @@ This test handles and processes two CFD cases, out_Case_65_20_120000_-430000 and
       "H": 2.0,
       "damping": 120000,
       "stiffness": -430000,
-      "tag": null,
-      "plot": true
+      "tag": null
     },
     {
       "T": 8.0,
       "H": 2.0,
       "damping": 140000,
       "stiffness": -480000,
-      "tag": null,
-      "plot": true
+      "tag": null
     }
   ],
-  "plot_options": {
-    "sea_state": true,
-    "power": true,
-    "dynamics": true,
-    "hydro": true,
-    "3d": true,
-    "variable": [
-      "fe_lin",
-      "x"
-    ]
-  }
+  "variable": ["fe_lin", "x"]
 }
 ```
