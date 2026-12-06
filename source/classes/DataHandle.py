@@ -10,6 +10,7 @@ from pathlib import Path
 from source.function.sea_state_utils import eta2all, CWR, wave_length, waveJ
 from source.function.fe_conv import fe_conv
 from source.function.resample import resample
+from source.function.name_utils import num_tag
 from source.function.save_pathing import save_pathing
 from source.classes.Plotter import Plotter
 from source.classes.Wave import Wave
@@ -130,11 +131,7 @@ class DataHandle:
           out_Case_66_20_emptybasin             / Hs2p0_Te6p6_emptybasin
         """
         parts = ["out", "Case", str(T).replace(".", ""), str(H).replace(".", "")]
-
-        def _f(v: float) -> str:
-            return f"{float(v):.1f}".replace(".", "p")
-
-        save_parts = [f"Hs{_f(H)}", f"Te{_f(T)}"]
+        save_parts = [f"Hs{num_tag(H)}", f"Te{num_tag(T)}"]
         if damping is not None:
             parts.append(str(damping))
             save_parts.append(f"d{int(damping)}")
@@ -785,12 +782,9 @@ class DataHandle:
         return self._label(decimals=1)
 
     def _label(self, decimals):
-        def _f(v: float) -> str:
-            return f"{float(v):.{decimals}f}".replace(".", "p")
-
         parts = [
-            f"Hs{_f(self.wave_params.Hs[0])}",
-            f"Te{_f(self.wave_params.Te[0])}",
+            f"Hs{num_tag(self.wave_params.Hs[0], decimals)}",
+            f"Te{num_tag(self.wave_params.Te[0], decimals)}",
         ]
         if self.damping is not None:
             parts.append(f"d{int(self.damping)}")

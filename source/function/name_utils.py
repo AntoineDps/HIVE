@@ -12,6 +12,12 @@ def safe_name(text: str) -> str:
     return re.sub(r"[^\w\-]+", "_", str(text).replace(".", "p")).strip("_")
 
 
+def num_tag(v, decimals: int = 1) -> str:
+    """Number for a name, decimal point as "p": 2.03 -> "2p0" (decimals=1),
+    "2p03" (decimals=2)."""
+    return f"{float(v):.{decimals}f}".replace(".", "p")
+
+
 def check_unique(names, what: str = "case label"):
     """Raise if names (labels used as keys and in file names) contain
     duplicates: two cases with one name would overwrite each other."""
