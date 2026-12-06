@@ -612,7 +612,12 @@ class Metric:
         for row, group in enumerate(groups):
             data = metric_results[group]
             sr = data["spec_ref"]
-            w_max = 4 * sr["w"][np.argmax(sr["x"])]
+            # peak frequency without the w = 0 bin (a drift or offset would
+            # put the peak there and give an empty [0, 0] axis)
+            w, s = np.asarray(sr["w"]), np.asarray(sr["x"])
+            pos = w > 0
+            w_pk = w[pos][np.argmax(s[pos])] if pos.any() else 0.0
+            w_max = 4 * w_pk if w_pk > 0 else None  # None: full range
             for col, var in enumerate(("x", "xdot")):
                 ax = axes[row, col]
                 ax.plot(sr["w"], sr[var], color="k", lw=1.5, label="ref")
