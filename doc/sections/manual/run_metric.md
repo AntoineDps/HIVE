@@ -82,7 +82,10 @@ out/validated_case/<validated_case>/
 │   ├── scalar_<group>.csv        ← scalar metrics per case (rows = models)
 │   ├── cross_corr_<group>.csv    ← cross-correlation vs lag
 │   ├── inst_phase_<group>.csv    ← instantaneous phase difference vs time
-│   └── model_stats.csv           ← each metric aggregated over the cases (mean, std, min, max)
+│   ├── peaks_<group>.csv         ← paired peaks, one row per reference cycle peak
+│   ├── spectrum_<group>.csv      ← Welch spectra of x and ẋ
+│   ├── model_stats.csv           ← each metric per model, over the cases (mean, std)
+│   └── case_stats.csv            ← each metric per case, over the models (mean, std)
 └── plots/
     ├── *.png
     └── *.pkl             ← interactive figure snapshots

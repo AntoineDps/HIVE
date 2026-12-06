@@ -55,7 +55,8 @@ from source.function.sea_state_utils import waveJ
 # Outputs (in out/validated_case/<validated_case>/):
 # - [<name>.json]: copy of the metric config used.
 # - [metric.log]: this script's log (appended).
-# - [metric/]: scalar_*, cross_corr_*, inst_phase_* and model_stats CSVs.
+# - [metric/]: scalar_*, cross_corr_*, inst_phase_*, peaks_*, spectrum_*,
+#   model_stats and case_stats CSVs.
 # - [plots/]: plot images (.png) and pickles for active reload (.pkl).
 #
 # Dependencies:

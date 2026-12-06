@@ -10,30 +10,26 @@ The scalar metrics are computed on the coarser of the model and reference time g
 
 ## Scalar metrics
 
-`{tag}` is one of `x`, `xdot`, `fpto`, `Pabs` unless noted. `fpto` is the PTO force column and `Pabs` the absorbed power column \(P_{abs} = -f_{pto}\,\dot x = P_d + P_s\) of each run (each run with its own PTO).
+`{tag}` is `x` or `xdot` unless noted: the displacement and velocity of the body. `{side}` is `crest` or `trough` (see [Peak metrics](#peak-metrics)). `{stat}` is `mean`, `std`, `min` or `max`. All std are population std (over the samples or peaks of the case).
 
-| Metric key | Applies to | Formula / Definition | Unit |
+| Group | Metric key | Formula / Definition | Unit |
 |---|---|---|---|
-| `nrmse_range_{tag}` | x, xdot, fpto, Pabs | NRMSE normalised by signal range: `RMSE / (max−min)` of reference | — |
-| `nrmse_true_{tag}` | x, xdot, fpto, Pabs | NRMSE normalised by RMS of reference: `RMSE / RMS(ref)` | — |
-| `rel_error_mean_Pabs` | Pabs | `(mean(P_sim) − mean(P_ref)) / |mean(P_ref)|` (signed means: `Pabs = Pd + Ps` can be negative) | — |
-| `error_min_{tag}` | fpto, Pabs | `min(sim) − min(ref)` | same as signal |
-| `error_max_{tag}` | fpto, Pabs | `max(sim) − max(ref)` | same as signal |
-| `dist_mean_error_{tag}` | x, xdot, fpto, Pabs | `mean(sim − ref)` — signed bias | same as signal |
-| `dist_mae_{tag}` | x, xdot, fpto, Pabs | `mean(|sim − ref|)` — mean absolute error | same as signal |
-| `dist_std_{tag}` | x, xdot, fpto, Pabs | `std(sim − ref)` — error standard deviation | same as signal |
-| `dist_var_{tag}` | x, xdot, fpto, Pabs | `var(sim − ref)` — error variance | same as signal² |
-| `dist_min_error_{tag}`, `dist_max_error_{tag}` | x, xdot, fpto, Pabs | `min(sim − ref)`, `max(sim − ref)` — range of the error | same as signal |
-| `phase_lag_s_{tag}` | x, xdot | Lag [s] at peak of cross-correlation between sim and ref, positive = model lags | s |
-| `corr_peak_{tag}` | x, xdot | Peak cross-correlation coefficient (−1 to 1) | — |
-| `phase_mean_deg_{tag}` | x, xdot | Circular mean of the instantaneous phase difference (Hilbert-based), positive = model lags | deg |
-| `phase_std_deg_{tag}` | x, xdot | Circular std of the instantaneous phase difference | deg |
-| `peak_{side}_error_mean_{tag}` | crest, trough: x, xdot, fpto | mean of the per-peak errors \(e_i = p_{sim,i} - p_{ref,i}\) — peak bias (see [Peak metrics](#peak-metrics)) | same as signal |
-| `peak_{side}_error_std_{tag}` | same | std of \(e_i\) | same as signal |
-| `peak_{side}_error_var_{tag}` | same | var of \(e_i\) | same as signal² |
-| `peak_{side}_error_min_{tag}`, `peak_{side}_error_max_{tag}` | same | min and max of \(e_i\) | same as signal |
-| `nrmse_peak_true_{side}_{tag}` | same | \(\sqrt{\overline{e_i^2}} / \sqrt{\overline{p_{ref,i}^2}}\) — peak NRMSE, normalised like `nrmse_true` | — |
-| `time_ratio` | — | `physical_duration / wall_clock_time` — solver speed relative to real time | — |
+| Fit | `rmse_{tag}` | \(\sqrt{\overline{(y_{sim} - y_{ref})^2}}\) | same as signal |
+| | `nrmse_range_{tag}` | `RMSE / (max−min)` of the reference | — |
+| | `nrmse_true_{tag}` | `RMSE / RMS(ref)` | — |
+| Point error | `dist_mean_error_{tag}` | `mean(sim − ref)`: signed bias (offset) | same as signal |
+| | `dist_std_{tag}` | `std(sim − ref)` | same as signal |
+| | `dist_min_error_{tag}`, `dist_max_error_{tag}` | `min(sim − ref)`, `max(sim − ref)` | same as signal |
+| Peaks, absolute | `peak_{side}_error_{stat}_{tag}` | statistics of the per-peak errors \(e_i = p_{sim,i} - p_{ref,i}\) | same as signal |
+| Peaks, relative | `peak_{side}_rel_error_{stat}_{tag}` | statistics of \(e_i / p_{ref,i}\) | — |
+| Phase (Hilbert) | `phase_mean_deg_{tag}` | circular mean of the instantaneous phase difference, positive = model lags | deg |
+| | `phase_std_deg_{tag}` | circular std of the instantaneous phase difference | deg |
+| Phase (cross-correlation) | `phase_lag_s_{tag}` | lag at the peak of the cross-correlation of sim and ref, positive = model lags | s |
+| | `corr_peak_{tag}` | peak cross-correlation coefficient (−1 to 1) | — |
+| Power | `rel_error_mean_Pabs` | `(mean(P_sim) − mean(P_ref)) / |mean(P_ref)|`, signed: + = over-prediction. `Pabs` \(= -f_{pto}\,\dot x = P_d + P_s\) of each run, signed means (it can be negative) | — |
+| Cost | `time_ratio` | `physical_duration / wall_clock_time`: solver speed relative to real time | — |
+
+Min and max are not given for the phase: they are not defined for a circular quantity.
 
 Saved per case to `metric/scalar_<group>.csv`, rows = models.
 
@@ -46,7 +42,9 @@ Peaks are compared one by one. The reference signal is split into cycles between
 - **crest**: \(\max(y - \bar{y})\)
 - **trough**: \(-\min(y - \bar{y})\) (positive magnitude)
 
-Cycle \(i\) gives one pair per side and one error \(e_i = p_{sim,i} - p_{ref,i}\): a vector of per-peak errors per case, saved in `peaks_<group>.csv`. The scalars are its mean, std and variance, and the dimensionless `nrmse_peak_true`, where large peaks weigh more (no threshold needed for the small ripples of irregular seas). All models use the same reference cycles (computed on the reference grid).
+Cycle \(i\) gives one pair per side and one error \(e_i = p_{sim,i} - p_{ref,i}\): a vector of per-peak errors per case, saved in `peaks_<group>.csv`. The scalars are the mean, std, min and max of \(e_i\) (absolute, in the signal unit) and of \(e_i / p_{ref,i}\) (relative). All models use the same reference cycles (computed on the reference grid).
+
+The relative error weighs every peak equally, so the small ripples of irregular seas (small \(p_{ref,i}\)) can give large relative errors, mostly visible in the relative min and max; the absolute statistics are not affected. Peaks with \(p_{ref,i} = 0\) are left out of the relative statistics.
 
 The model peak is assumed to stay in the reference cycle window, i.e. a phase lag small against the period (check `phase_lag_s`).
 
@@ -65,7 +63,7 @@ Plotted with `"metrics": true` in `plot_options`:
 | `metric_scalar` | bars per sea state and model, for the scalar metrics below |
 | `metric_stat` | statistics **across sea states** per model (as in `model_stats.csv`): mean, ±std, min/max |
 | `metric_grid_<metric>` | Te × Hs map per scalar metric, one subplot per model |
-| `metric_stat_case` | statistics of the error vectors **within each case**: one subplot per vector (point-by-point error of x and ẋ, per-peak error of x and ẋ crest and trough), cases on the x axis, per model: mean, ±std, min/max, in physical units |
+| `metric_stat_case` | statistics of the error vectors **within each case**: one subplot per vector (point-by-point error of x and ẋ; per-peak error of x and ẋ, crest and trough, absolute and relative), cases on the x axis, per model: mean, ±std, min/max, in physical units |
 | `metric_cross_corr` | cross-correlation vs lag per case |
 | `metric_phase_rose` | phase lag rose |
 | `metric_spectrum` | Welch spectra of x and ẋ per case (see [Spectra](#spectra)) |
@@ -73,35 +71,28 @@ Plotted with `"metrics": true` in `plot_options`:
 Scalar metrics plotted (fixed):
 
 ```
-nrmse_true_x
-nrmse_true_xdot
-nrmse_true_fpto
-nrmse_true_Pabs
+nrmse_true_x                     nrmse_true_xdot
 rel_error_mean_Pabs
+peak_crest_rel_error_mean_x      peak_trough_rel_error_mean_x
+peak_crest_rel_error_mean_xdot   peak_trough_rel_error_mean_xdot
+phase_mean_deg_x                 phase_mean_deg_xdot
 time_ratio
-nrmse_peak_true_crest_x      nrmse_peak_true_trough_x
-nrmse_peak_true_crest_xdot   nrmse_peak_true_trough_xdot
-nrmse_peak_true_crest_fpto  nrmse_peak_true_trough_fpto
 ```
 
 The other metrics are in the CSVs only.
 
 ---
 
-## Statistical summary (`model_stats.csv`)
+## Statistical summaries (`model_stats.csv`, `case_stats.csv`)
 
-After all cases are computed, every scalar metric above is aggregated across cases per model. Four summary columns are written for each metric key:
+After all cases are computed, every scalar metric above is aggregated twice:
 
-| Suffix | Definition |
-|---|---|
-| `{metric}_mean` | Mean across cases |
-| `{metric}_std` | Standard deviation across cases |
-| `{metric}_min` | Minimum across cases |
-| `{metric}_max` | Maximum across cases |
+| File | Rows | Statistics of each metric over |
+|---|---|---|
+| `metric/model_stats.csv` | models | the cases: how a model performs over the sea states |
+| `metric/case_stats.csv` | cases | the models: how hard a sea state is for all models |
 
-Example columns: `nrmse_range_x_mean`, `nrmse_range_x_std`, `rel_error_mean_Pabs_mean`, `time_ratio_mean`, …
-
-Rows = models. Saved to `metric/model_stats.csv`.
+Two columns per metric key: `{metric}_mean` and `{metric}_std` (sample std, NaN for a single case or model). Example columns: `nrmse_true_x_mean`, `nrmse_true_x_std`, `rel_error_mean_Pabs_mean`, …
 
 ---
 
@@ -124,7 +115,7 @@ Welch power spectral density of x and ẋ for the reference and each model, on t
 
 ## Notes
 
-**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x, ẋ, `fpto` and `Pabs` here.
+**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x and ẋ here.
 
 **`time_ratio`**: values > 1 mean the solver runs faster than real time. Read from the `time_ratio` column written by `run_validate`.
 
