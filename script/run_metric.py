@@ -20,6 +20,7 @@ from source.classes.Metric import Metric
 from source.classes.Model import Model
 from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun
+from source.function.fs_utils import rmtree_writable
 from source.function.sea_state_utils import waveJ
 
 """
@@ -355,7 +356,7 @@ def rmtree_retry(path: Path) -> bool:
         return True
     for attempt in range(5):
         try:
-            shutil.rmtree(path)
+            rmtree_writable(path)
             log.info("Erased %s", path)
             return True
         except PermissionError as e:

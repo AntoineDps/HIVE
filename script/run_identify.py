@@ -15,6 +15,7 @@ from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
 from source.classes.Model import Model
 from source.classes.Metric import Metric
+from source.function.fs_utils import rmtree_writable
 import source.classes.Viscous_drag as _viscous_drag
 import source.classes.Pi_gain as _pi_gain
 import source.classes.Linear_si as _linear_si
@@ -205,7 +206,7 @@ def main():
 
             for attempt in range(5):
                 try:
-                    shutil.rmtree(out_dir)
+                    rmtree_writable(out_dir)
                     out_dir.mkdir(parents=True, exist_ok=True)
                     break
                 except PermissionError as e:

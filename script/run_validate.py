@@ -14,6 +14,7 @@ from source.classes.DataHandle import DataHandle
 from source.classes.Model import Model
 from source.classes.SimRun import SimRun, get_solver
 from source.classes.Wave import Wave
+from source.function.fs_utils import rmtree_writable
 
 """
 # -------------------------------------------------------------------------
@@ -389,7 +390,7 @@ def main():
         if answer == "1":
             for attempt in range(5):
                 try:
-                    shutil.rmtree(run_dir)
+                    rmtree_writable(run_dir)
                     log.info("Erased %s", run_dir)
                     break
                 except PermissionError as e:
