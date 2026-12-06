@@ -83,7 +83,7 @@ Identifies the quadratic drag coefficient \(c_v\) in \(f_{visc} = -c_v |\dot{x}|
 | Field | Type | Options / values | Multiple entry (list) | Description |
 |---|---|---|---|---|
 | `scheme` | `string` | `"viscous_drag"` | No | Identification scheme |
-| `waves_train` | `string` | Handled data folder name under `data/handled/` | Yes. All entries are loaded and merged into a single flat pool of wave cases | Identification data (CFD cases with a body) |
+| `waves_train` | `string` | Handled data folder name under `data/handled/` | Yes. All entries are loaded and merged into a single flat pool of wave cases; a folder that cannot be loaded stops the run | Identification data (CFD cases with a body) |
 | `base_model` | `string` | model folder name under `source/models/`. See [Model](model.md) | No | Physics-based model to augment with viscous drag. Its PTO is always replaced by the reference PTO (`{"stiffness": "cfd", "damping": "cfd"}`, a warning is logged if it differed), also in the written `model.json`. Required: its `model.json` must exist and define `body.hydro_sphere_pkl`, otherwise the run stops at config loading |
 | `scheme_params` | `dict` | see [`scheme_params`](#scheme_params) below | No | Scheme-specific parameters |
 | `solver` | `dict` | see [Solver](solver.md) | No | Simulation solver settings (`method`, `dt`, `interpolation`, all required) |
@@ -99,7 +99,7 @@ All fields are required.
 |---|---|---|---|---|
 | `type` | `string` | `"force"`, `"response"` | Yes | Identification type. `"force"` fits \(c_v\) to match \(F_{hyd}\) ; `"response"` fits \(c_v\) to match the motion (objective on the simulated response) |
 | `search` | `string` | `"opt"`, `"grid"` | Yes | Search method. `"opt"` uses a bounded scalar optimiser on \([c_{v,min}, c_{v,max}]\) ; `"grid"` sweeps a uniform grid over the same range |
-| `base_force` | `string` | any column present in the handled dataset | No | Force column \(f_{col}\) of the base model evaluated on the CFD motion, used by `type = "force"`: \(f_{hyd,cfd} = f_{col} + f_{visc}\). Only `fhyd_lin` (linear model) exists in the handled data |
+| `base_force` | `string` | any column present in the handled dataset | No | Force column \(f_{col}\) of the base model evaluated on the CFD motion, used by `type = "force"`: \(f_{hyd,cfd} = f_{col} + f_{visc}\). Only `fhyd_lin` (linear model) exists in the handled data. A case without this column or `fhyd_cfd` stops the run |
 | `c_v_min` | `float` | non-negative [N·s²/m²] | No | Lower bound of the \(c_v\) search range. `0 ≤ c_v_min < c_v_max` is checked |
 | `c_v_max` | `float` | positive [N·s²/m²] | No | Upper bound of the \(c_v\) search range |
 | `n_points` | `int` | any positive integer | No | Grid resolution — used only when `search = "grid"` |

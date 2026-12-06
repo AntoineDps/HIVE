@@ -21,7 +21,10 @@ log = logging.getLogger(__name__)
 
 
 def load_training_data(waves_train: list) -> list:
-    data = []
+    """Load every handled case of waves_train. A case that cannot be loaded
+    stops the run (error listing all failures): training silently on a
+    subset of the requested waves would change the result unnoticed."""
+    data, failed = [], []
     for case_name in waves_train:
         root = DATA_DIR / "handled" / case_name
         try:
@@ -31,7 +34,11 @@ def load_training_data(waves_train: list) -> list:
             data.extend(objs)
             log.info("Loaded %d case(s) from '%s'", len(objs), case_name)
         except (FileNotFoundError, ValueError) as e:
-            log.error("Could not load '%s': %s", case_name, e)
+            failed.append(f"'{case_name}': {e}")
+    if failed:
+        raise RuntimeError(
+            "Could not load training data:\n  " + "\n  ".join(failed)
+        )
     return data
 
 

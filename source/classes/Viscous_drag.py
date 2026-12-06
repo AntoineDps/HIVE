@@ -83,13 +83,20 @@ def prep(feed):
     feed.per_case = {}
     all_phi, all_r = [], []
 
+    # every case needs both force columns: error listing all incomplete cases
+    missing = {
+        obj.label: [c for c in (base_col, "fhyd_cfd") if c not in obj.dataset.columns]
+        for obj in feed.data
+    }
+    missing = {label: cols for label, cols in missing.items() if cols}
+    if missing:
+        raise ValueError(
+            "viscous_drag: training case(s) missing force column(s): "
+            + "; ".join(f"'{l}': {cols}" for l, cols in missing.items())
+        )
+
     for obj in feed.data:
         label = obj.label
-        if base_col not in obj.dataset.columns or "fhyd_cfd" not in obj.dataset.columns:
-            log.warning(
-                "Case '%s' missing '%s' or 'fhyd_cfd', skipping", label, base_col
-            )
-            continue
         phi = -np.abs(obj.dataset["xdot"].values) * obj.dataset["xdot"].values
         r = obj.dataset["fhyd_cfd"].values - obj.dataset[base_col].values
         feed.per_case[label] = {"regressor": phi, "residual": r, "obj": obj}
