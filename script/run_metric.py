@@ -144,9 +144,17 @@ def load_validated_case(config_path: Path) -> ValidatedCase:
     )
 
 
-def load_model_entry(name: str):
-    """Load model definition and HydroSphere (models/bem/<pkl>/<pkl>.pkl)."""
-    model_path = MODEL_DIR / name / "model.json"
+def load_model_entry(name: str, run_dir: Path):
+    """Load model definition and HydroSphere (models/bem/<pkl>/<pkl>.pkl).
+    The definition is the copy saved by run_validate (<run_dir>/models/<name>/
+    model.json), i.e. the one actually simulated, even if source/models/ was
+    edited since. Falls back to source/models/ for outputs without that copy."""
+    model_path = run_dir / "models" / name / "model.json"
+    if not model_path.is_file():
+        model_path = MODEL_DIR / name / "model.json"
+        log.warning(
+            "No saved copy of model '%s' in %s, using %s", name, run_dir, model_path
+        )
     if not model_path.is_file():
         raise FileNotFoundError(f"Model definition not found: {model_path}")
     with open(model_path) as f:
@@ -376,13 +384,15 @@ def reopen_saved_figures(plots_dir: Path) -> list:
     return figs
 
 
-def load_existing_simruns(data_dir: Path, config: ValidatedCase, runs: list) -> dict:
+def load_existing_simruns(
+    data_dir: Path, run_dir: Path, config: ValidatedCase, runs: list
+) -> dict:
     """Reload the SimRun CSVs saved by run_validate.
     Returns {group: {"reference": DataHandle | None, "models": [SimRun]}}."""
     groups = {}
     for m in config.models:
         try:
-            model_def, _ = load_model_entry(m["name"])
+            model_def, _ = load_model_entry(m["name"], run_dir)
         except Exception as e:
             log.error("Could not load model '%s': %s", m["name"], e)
             continue
@@ -402,12 +412,12 @@ def load_existing_simruns(data_dir: Path, config: ValidatedCase, runs: list) -> 
     return groups
 
 
-def compute_time_margins(config: ValidatedCase) -> tuple:
+def compute_time_margins(config: ValidatedCase, run_dir: Path) -> tuple:
     """Same conservative margins as run_validate (max across all models)."""
     t_warmup, t_causal = 0.0, 0.0
     for m in config.models:
         try:
-            md, hs = load_model_entry(m["name"])
+            md, hs = load_model_entry(m["name"], run_dir)
         except Exception as e:
             log.error("Could not load model '%s': %s", m["name"], e)
             continue
@@ -579,7 +589,7 @@ def main():
     # rebuild groups from the validate config copy + saved CSVs
     vconfig = load_validated_case(validate_cfg_path)
     runs = resolve_groups(vconfig.wave_sources)
-    groups = load_existing_simruns(data_dir, vconfig, runs)
+    groups = load_existing_simruns(data_dir, run_dir, vconfig, runs)
     if not groups:
         log.error("No SimRun CSVs found in %s", data_dir)
         return
@@ -601,7 +611,7 @@ def main():
 
     # metrics (always all of them)
     if ref_label == "cfd":
-        t_warmup, t_causal = compute_time_margins(vconfig)
+        t_warmup, t_causal = compute_time_margins(vconfig, run_dir)
     else:
         t_warmup, t_causal = 0.0, 0.0  # model simulations are already clipped
     log.info("Time margins: t_warmup=%.1fs  t_causal=%.1fs", t_warmup, t_causal)

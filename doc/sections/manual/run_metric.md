@@ -26,7 +26,7 @@ When metric results already exist in that folder, the script prompts:
 
 ### what it does
 
-1. Reads the copy of the `run_validate` config (models, wave sources, solvers) in `out/validated_case/<validated_case>/`
+1. Reads the copy of the `run_validate` config (models, wave sources, solvers) in `out/validated_case/<validated_case>/`, and the copies of the model definitions in its `models/` folder (the models as simulated, even if `source/models/` was edited since; `source/models/` is used, with a warning, only when a copy is missing)
 2. Reloads the simulated time series of every `(wave, model, solver)` run and the CFD reference cases
 3. Sets the metric reference: the CFD case, or the simulation of one model and solver
 4. Computes all metrics on the valid time window (time margins as in `run_validate` for a CFD reference; model simulations are already clipped)
