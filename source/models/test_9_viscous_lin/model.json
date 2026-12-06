@@ -20,10 +20,10 @@
     }
   },
   "identified": {
-    "c_v": 17062.587520832778,
+    "c_v": 16444.120916663123,
     "method": "response_opt",
     "metric": "rmse_x",
-    "metric_value": 0.7939742799173708,
+    "metric_value": 0.7942088720617276,
     "identified_from": "C:\\Users\\antdu953\\OneDrive - Uppsala universitet (1)\\wec_modeling_benchmark\\code\\out\\identified_case\\test_9_viscous_lin"
   }
 }
