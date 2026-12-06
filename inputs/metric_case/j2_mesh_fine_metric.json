@@ -1,11 +1,6 @@
 {
   "validated_case": "j2_mesh_convergence_fine",
-  "plot_options": {
-    "states": false,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {
     "model": "nlfk_wd45_x_m50",
     "solver": "RK4 0.05 linlinlin"

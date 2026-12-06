@@ -1,10 +1,5 @@
 {
   "validated_case": "test_11_viscous",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }

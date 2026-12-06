@@ -1,10 +1,5 @@
 {
   "validated_case": "test_2_physics",
-  "plot_options": {
-    "states": true,
-    "forces": false,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }

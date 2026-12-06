@@ -1,11 +1,6 @@
 {
   "validated_case": "test_7_ncomp",
-  "plot_options": {
-    "states": false,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {
     "model": "nlfk_syn_ncomp_all",
     "solver": "RK4 0.05 linlinlin"

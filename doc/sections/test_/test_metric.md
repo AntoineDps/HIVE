@@ -22,12 +22,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_2_physics",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }
 ```
@@ -39,12 +34,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_3_cfd_force",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }
 ```
@@ -56,12 +46,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_4_dt",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {
     "model": "lin_syn",
     "solver": "RK4 0.01 linlinlin"
@@ -76,12 +61,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_5_mesh",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {
     "model": "nlfk_x_mesh_80",
     "solver": "RK4 0.05 linlinlin"
@@ -96,12 +76,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_6_interp",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }
 ```
@@ -113,12 +88,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_7_ncomp",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {
     "model": "nlfk_syn_ncomp_all",
     "solver": "RK4 0.05 linlinlin"
@@ -133,12 +103,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_11_viscous",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }
 ```
@@ -150,12 +115,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`.
 ```json
 {
   "validated_case": "test_12_physics_mwave",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": "cfd"
 }
 ```

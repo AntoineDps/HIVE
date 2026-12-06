@@ -56,13 +56,13 @@ Crest and trough are separate because the response is asymmetric for nonlinear m
 
 ## Plotted metrics
 
-Plotted with `"metrics": true` in `plot_options`:
+Always plotted by [run_metric](run_metric.md#plots):
 
 | Plot | Content |
 |---|---|
 | `metric_scalar` | bars per sea state and model, for the scalar metrics below |
 | `metric_stat` | statistics **across sea states** per model (as in `model_stats.csv`): mean, ±std, min/max |
-| `metric_grid_<metric>` | Te × Hs map per scalar metric, one subplot per model |
+| `metric_grid_<metric>` | Te × Hs map per scalar metric, one subplot per model (only with 2 or more cases) |
 | `metric_stat_case` | statistics of the error vectors **within each case**: one subplot per vector (point-by-point error of x and ẋ; per-peak error of x and ẋ, crest and trough, absolute and relative), cases on the x axis, per model: mean, ±std, min/max, in physical units |
 | `metric_cross_corr` | cross-correlation vs lag per case |
 | `metric_phase_rose` | phase lag rose |

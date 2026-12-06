@@ -39,12 +39,7 @@ When metric results already exist in that folder, the script prompts:
 ```json
 {
   "validated_case": "test_4_dt",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {"model": "lin_syn", "solver": "RK4 0.01 linlinlin"}
 }
 ```
@@ -54,21 +49,23 @@ All fields are required, and unknown keys are errors.
 | Field | Type | Description |
 |---|---|---|
 | `validated_case` | `string` | Name of the `run_validate` config (= output folder under `out/validated_case/`) |
-| `plot_options` | `dict` | Plots to make. See [`plot_options`](#plot_options) |
+| `variable` | `list` | Extra time series plots of named columns, for a given look. A sub-list overlays its columns on one figure, e.g. `[["fpto", "fhyd_cfd"], "x"]`. `[]` for none. See [Plots](#plots) |
 | `reference` | `"cfd"` \| `dict` | Metric reference. `"cfd"`: the CFD case. `{"model": <model name>, "solver": "<method> <dt> <interp>"}`: the simulation of that model with that solver, written as in the run label (e.g. `"RK4 0.05 linlinlin"`); it is removed from the compared models |
 
 The reference only affects the metrics: the time series plots always show the CFD (when it has a body) and all models.
 
 A model reference is needed for synthetic waves (no CFD data) and for wave-only CFD cases (empty basin: no body motion). `"cfd"` with a wave-only case stops with an error.
 
-### `plot_options`
+### Plots
 
-| Key | Type | Description |
-|---|---|---|
-| `"states"` | `bool` | Time series of displacement \(x\) and velocity \(\dot{x}\) (and η, PTO force, power). The x figure also shows the identified peaks of the [peak metrics](metric.md#peak-metrics) |
-| `"forces"` | `bool` | Time series of the force role columns, with the CFD `fhyd_cfd` overlaid on `F_hyd` |
-| `"variable"` | `list[str]` | One time series plot per named column (a sub-list overlays its columns on one figure). `[]` for none |
-| `"metrics"` | `bool` | Metric plots: scalar, statistics and Te × Hs maps of the plotted metrics, peak error spread, cross-correlation, phase rose, spectra (see [Metric](metric.md#plotted-metrics)) |
+The standard plots are always made, with no switch; `variable` only adds plots. Every figure is saved to `plots/` (PNG, and a pickle to reopen it interactively) and closed: nothing is shown on screen. Rerun option `[2]` reopens the saved figures.
+
+| Plot | Content |
+|---|---|
+| states (per case) | Time series of displacement \(x\) and velocity \(\dot{x}\) (and η, PTO force, power). The x figure also shows the identified peaks of the [peak metrics](metric.md#peak-metrics) |
+| forces (per case) | Time series of the force role columns, with the CFD `fhyd_cfd` overlaid on `F_hyd` |
+| variable (per case) | One time series plot per entry of `variable` |
+| metrics (once) | Scalar and statistics of the plotted metrics, peak error spread, cross-correlation, phase rose, spectra, and the Te × Hs maps when there are 2 or more cases (see [Metric](metric.md#plotted-metrics)) |
 
 ---
 

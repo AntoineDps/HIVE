@@ -1,10 +1,5 @@
 {
   "validated_case": "test_3_cfd_force",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": false
-  },
+  "variable": [],
   "reference": "cfd"
 }

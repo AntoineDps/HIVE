@@ -1,10 +1,8 @@
 {
   "validated_case": "test_6_interp",
-  "plot_options": {
-    "states": true,
-    "forces": true,
-    "variable": [],
-    "metrics": true
-  },
-  "reference": {"model": "nlfk", "solver": "RK4 0.05 cubcubcub"}
+  "variable": [],
+  "reference": {
+    "model": "nlfk",
+    "solver": "RK4 0.05 cubcubcub"
+  }
 }

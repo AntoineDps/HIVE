@@ -46,11 +46,9 @@ from source.classes.Plotter import Plotter
 # Summary CSVs: model_stats.csv (rows=models, statistics over the cases) and
 # case_stats.csv (rows=cases, statistics over the models), cols={metric}_{mean|std}
 #
-# Plot options:
-#   "metrics": true   →  cross-correlation, phase rose, spectra, scalar / stat
-#                        / grid plots of _DEFAULT_METRICS, and stat_case: the
-#                        statistics of the error vectors within each case
-#   "metrics": false  →  skip
+# Plots (plot_all, always all): cross-correlation, phase rose, spectra,
+# scalar / stat plots of _DEFAULT_METRICS, Te x Hs grid maps (2+ cases), and
+# stat_case: the statistics of the error vectors within each case
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -1040,22 +1038,17 @@ class Metric:
         )
 
     @staticmethod
-    def plot_all(metric_results: dict, plots_dir: Path, cfg=True):
+    def plot_all(metric_results: dict, plots_dir: Path):
         """
-        Run every metric plot (scalar metrics: _DEFAULT_METRICS).
-        Called when plot_options contains "metrics": true.
-        cfg=False is a no-op.
+        Every metric plot (scalar metrics: _DEFAULT_METRICS). The Te x Hs maps
+        only with 2 or more cases with wave parameters (one point otherwise).
         """
-        if not cfg:
-            return
         Metric.plot_corr(metric_results, plots_dir)
         Metric.plot_phase_rose(metric_results, plots_dir)
         Metric.plot_spectrum(metric_results, plots_dir)
-        Metric.plot_grid(metric_results, plots_dir, _DEFAULT_METRICS)
+        n_waves = sum(1 for d in metric_results.values() if d.get("wave_params"))
+        if n_waves >= 2:
+            Metric.plot_grid(metric_results, plots_dir, _DEFAULT_METRICS)
         Metric.plot_stat(metric_results, plots_dir, _DEFAULT_METRICS)
         Metric.plot_scalar(metric_results, plots_dir, _DEFAULT_METRICS)
         Metric.plot_stat_case(metric_results, plots_dir)
-
-    PLOT_DISPATCH = {
-        "metrics": plot_all.__func__,
-    }

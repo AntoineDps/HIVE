@@ -7,9 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-
-# all figures are kept open on purpose (shown together at the end)
-plt.rcParams["figure.max_open_warning"] = 0
 import pandas as pd
 
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR, OUT_DIR
@@ -46,8 +43,9 @@ from source.function.sea_state_utils import waveJ
 #                        -- that model's simulation is the reference (the
 #                        solver is needed only if the case has several).
 #                        Metrics only; plots always show CFD + all models.
-#       plot_options   : timeseries plots ("states", "forces", "variable")
-#                        and metric plots ("metrics")
+#       variable       : extra time series plots of named columns ([] = none;
+#                        a sub-list overlays its columns on one figure). The
+#                        standard plots (states, forces, metrics) are always made.
 # - [out/validated_case/<validated_case>/<validated_case>.json]:
 #       copy of the run_validate config (models, wave sources, solvers)
 # - [out/validated_case/<validated_case>/data/*.csv]: SimRun timeseries
@@ -57,7 +55,8 @@ from source.function.sea_state_utils import waveJ
 # - [metric.log]: this script's log (appended).
 # - [metric/]: scalar_*, cross_corr_*, inst_phase_*, peaks_*, spectrum_*,
 #   model_stats and case_stats CSVs.
-# - [plots/]: plot images (.png) and pickles for active reload (.pkl).
+# - [plots/]: plot images (.png) and pickles for active reload (.pkl), saved
+#   and closed (nothing shown; rerun option [2] reopens them).
 #
 # Dependencies:
 # - [Metric.py], [SimRun.py], [DataHandle.py], [Plotter.py]: Classes
@@ -70,13 +69,6 @@ from source.function.log_utils import setup_logging  # noqa: E402
 
 setup_logging()  # before any capytaine import, see log_utils
 log = logging.getLogger(__name__)
-
-PLOT_DISPATCH = {
-    "states": SimRun.plot_states,
-    "forces": SimRun.plot_forces,
-    "variable": DataHandle.plot_variable,
-}
-METRIC_PLOT_DISPATCH = Metric.PLOT_DISPATCH
 
 # %% FUNCTION AND CLASSES
 
@@ -184,7 +176,7 @@ def resolve_groups(wave_sources: list) -> list:
 @dataclass
 class MetricConfig:
     validated_case: str
-    plot_options: dict
+    variable: list
     reference: object = "cfd"
 
 
@@ -192,21 +184,18 @@ def load_config(config_path: Path) -> MetricConfig:
     """Read and check the metric config: every key required, no unknown key."""
     with open(config_path) as f:
         raw = json.load(f)
-    expected = {"validated_case", "plot_options", "reference"}
-    plots = set(PLOT_DISPATCH) | set(METRIC_PLOT_DISPATCH)
-    for entry, keys, where in (
-        (raw, expected, "metric config"),
-        (raw.get("plot_options", {}), plots, "plot_options"),
-    ):
-        unknown, missing = set(entry) - keys, keys - set(entry)
-        if unknown or missing:
-            raise ValueError(
-                f"{where}: unknown key(s) {sorted(unknown) or 'none'}, missing "
-                f"key(s) {sorted(missing) or 'none'}. Expected: {sorted(keys)}"
-            )
+    expected = {"validated_case", "variable", "reference"}
+    unknown, missing = set(raw) - expected, expected - set(raw)
+    if unknown or missing:
+        raise ValueError(
+            f"metric config: unknown key(s) {sorted(unknown) or 'none'}, missing "
+            f"key(s) {sorted(missing) or 'none'}. Expected: {sorted(expected)}"
+        )
+    if not isinstance(raw["variable"], list):
+        raise ValueError('metric config: "variable" must be a list ([] for none)')
     return MetricConfig(
         validated_case=raw["validated_case"],
-        plot_options=raw["plot_options"],
+        variable=raw["variable"],
         reference=raw["reference"],
     )
 
@@ -410,13 +399,27 @@ def _plot_objects(info: dict, ref_label: str) -> list:
     return objs
 
 
+def _plot(what: str, fn, *args, **kwargs):
+    """Run one plot function; its figures are saved by it, then closed here.
+    A failing plot is logged, the others go on."""
+    log.info("  plot: %s", what)
+    try:
+        fn(*args, **kwargs)
+    except Exception as e:
+        log.error("  plot failed [%s]: %s", what, e)
+    finally:
+        plt.close("all")
+
+
 def run_plots(
     groups: dict,
     plots_dir: Path,
-    plot_options: dict,
+    variable: list,
     metric_results: dict,
     ref_label: str = "cfd",
 ):
+    """Every standard plot (states with the metric peaks, forces, metric
+    plots) and the time series of the requested variables. Saved, not shown."""
     plots_dir.mkdir(parents=True, exist_ok=True)
 
     # build unique short save names per group
@@ -427,45 +430,22 @@ def run_plots(
         used[base] = n + 1
         group_names[group] = base if n == 0 else f"{base}_{n}"
 
-    # per-group timeseries plots (states, forces, variable)
+    # per-group time series
     for group, info in groups.items():
         objs = _plot_objects(info, ref_label)
         sname = group_names[group]
-        for plot_name, active in plot_options.items():
-            if isinstance(active, bool) and not active:
-                continue
-            if plot_name in METRIC_PLOT_DISPATCH:
-                continue
-            if plot_name not in PLOT_DISPATCH:
-                log.warning(
-                    "plot_option '%s' not in PLOT_DISPATCH, skipping", plot_name
-                )
-                continue
-            log.info("  plot [%s]: %s", sname, plot_name)
-            try:
-                fn = PLOT_DISPATCH[plot_name]
-                if plot_name == "states":
-                    # x figure with the identified peaks of the metric
-                    peaks = metric_results.get(group, {}).get("peaks")
-                    fn(objs, save_path=plots_dir, name=sname, peaks=peaks)
-                elif isinstance(active, bool):
-                    fn(objs, save_path=plots_dir, name=sname)
-                else:
-                    fn(objs, active, save_path=plots_dir, name=sname)
-            except Exception as e:
-                log.error("  plot failed [%s / %s]: %s", sname, plot_name, e)
+        # x figure with the identified peaks of the metric
+        peaks = metric_results.get(group, {}).get("peaks")
+        _plot(f"{sname} states", SimRun.plot_states, objs,
+              save_path=plots_dir, name=sname, peaks=peaks)
+        _plot(f"{sname} forces", SimRun.plot_forces, objs,
+              save_path=plots_dir, name=sname)
+        if variable:
+            _plot(f"{sname} variable", DataHandle.plot_variable, objs, variable,
+                  save_path=plots_dir, name=sname)
 
     # metric plots (once, after all groups)
-    for plot_name, active in plot_options.items():
-        if isinstance(active, bool) and not active:
-            continue
-        if plot_name not in METRIC_PLOT_DISPATCH:
-            continue
-        log.info("  metric plot: %s", plot_name)
-        try:
-            METRIC_PLOT_DISPATCH[plot_name](metric_results, plots_dir, active)
-        except Exception as e:
-            log.error("  metric plot failed [%s]: %s", plot_name, e)
+    _plot("metrics", Metric.plot_all, metric_results, plots_dir)
 
 
 # %% MAIN
@@ -570,11 +550,10 @@ def main():
     )
     Metric.save(metric_results, metric_dir)
 
-    # plots — all shown at once after everything is created
-    log.info("Generating plots: %s", [k for k, v in config.plot_options.items() if v])
-    run_plots(groups, plots_dir, config.plot_options, metric_results, ref_label)
+    # plots: saved and closed (rerun option [2] reopens them)
+    log.info("Generating plots (variable: %s)", config.variable or "none")
+    run_plots(groups, plots_dir, config.variable, metric_results, ref_label)
     log.info("Done.")
-    plt.show()
 
 
 if __name__ == "__main__":

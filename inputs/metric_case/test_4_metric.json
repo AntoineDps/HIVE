@@ -1,11 +1,6 @@
 {
   "validated_case": "test_4_dt",
-  "plot_options": {
-    "states": true,
-    "forces": false,
-    "variable": [],
-    "metrics": true
-  },
+  "variable": [],
   "reference": {
     "model": "lin_syn",
     "solver": "RK4 0.01 linlinlin"
