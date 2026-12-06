@@ -97,7 +97,7 @@ The simulation starts from the CFD state at the first time step. A wave-only cas
 |---|---|---|---|
 | `type` | `"synthetic"` | — | Wave generated as a sum of regular components. No reference data: only the model responses are produced |
 | `wave_type` | `string` | `"reg"` · `"irr"` (JONSWAP) | Wave type |
-| `T` | `float` | s | Wave period (regular) or energy period (irregular) |
+| `T` | `float` | s | Wave period (regular) or energy period Te (irregular; the JONSWAP peak period is Tp = Te / (Te/Tp)(γ), with Te/Tp computed from the spectrum: 0.857 for γ = 1, 0.903 for γ = 3.3) |
 | `H` | `float` | m | Wave height (regular) or significant wave height (irregular) |
 | `gamma` | `float` \| `null` | — | JONSWAP peak enhancement factor (`null` for a regular wave) |
 | `duration` | `float` | s | Signal duration |

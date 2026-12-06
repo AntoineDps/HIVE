@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import numpy as np
 from scipy import signal
 import pandas as pd
@@ -120,15 +122,33 @@ def S2param(x, S, freq="f"):
     return Te, Hs
 
 
+@lru_cache(maxsize=None)
+def te_over_tp(gamma: float) -> float:
+    """
+    Te/Tp of the JONSWAP spectrum of param2S for the peak enhancement gamma
+    (0.857 for gamma = 1, 0.903 for gamma = 3.3, 0.931 for gamma = 7).
+    Te = m_-1/m0 computed on a dimensionless grid (wp = 1); the ratio does not
+    depend on Tp or Hs.
+    """
+    w = np.linspace(0.05, 40.0, 400000)
+    alpha = 1 - 0.287 * np.log(gamma)
+    theta = np.where(w <= 1.0, 0.07, 0.09)
+    S = alpha * w**-5 * np.exp(-5 / 4 * w**-4) * gamma ** np.exp(
+        -((w - 1.0) ** 2) / (2 * theta**2)
+    )
+    return float(np.trapezoid(S / w, w) / np.trapezoid(S, w))
+
+
 def param2S(T, H, x, freq="f", gamma=3.3, type="JONSWAP"):
     """
-    Convert wave parameters to power spectral density S(w) or S(f)
+    Convert wave parameters to power spectral density S(w) or S(f).
+    T is the energy period Te: the peak period is Tp = Te / te_over_tp(gamma).
     """
 
     if type == "JONSWAP":
         if freq == "w":
             w = x
-            wp = 2 * np.pi / (T / 0.903)  #!
+            wp = 2 * np.pi / (T / te_over_tp(gamma))
             alpha = 1 - 0.287 * np.log(gamma)
             theta = np.zeros_like(w)
             theta[w <= wp] = 0.07
@@ -147,7 +167,7 @@ def param2S(T, H, x, freq="f", gamma=3.3, type="JONSWAP"):
 
         elif freq == "f":
             f = x
-            fp = 1 / (T / 0.903)
+            fp = 1 / (T / te_over_tp(gamma))
             alpha = 1 - 0.287 * np.log(gamma)
             theta = np.zeros_like(f)
             theta[f <= fp] = 0.07
