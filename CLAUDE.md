@@ -23,6 +23,8 @@ guessing: start with `doc/sections/manual/pipeline_overview.md` (pipelines, fold
 ## Intentional behaviour (do not flag as bugs)
 <!-- Filled from review triage, e.g. "- Radiation warm-up >= 30 s in Model.py: intended." -->
 - `run_identify` requires a base model with BEM data for every scheme (no `"none"`).
+- `doc/site/` is tracked in git on purpose (alongside `gh-pages`).
+- The repo lives in OneDrive on purpose (data backup, data next to the code); GitHub `origin` is the code backup.
 
 ## On hold (known bugs, listed in `doc/sections/roadmap.md` "Known bugs"; do not fix unless asked)
 - `Linear_si.py` / `vectfit.py` (`linear_si` scheme): never run, needs data first.
