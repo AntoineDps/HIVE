@@ -114,8 +114,9 @@ def S2param(x, S, freq="f"):
     m0 = np.sum(S * df)
     m_minus1 = np.sum((x**-1) * S * df)
 
-    Hs = round(4 * np.sqrt(m0), 2)
-    Te = round(m_minus1 / m0, 2)
+    # not rounded (a 0.01 m rounding is up to 10 % on Hs at lab scale); file
+    # names format Hs and Te with one decimal on their own
+    Hs = 4 * np.sqrt(m0)
 
     if freq == "f":
         Te = m_minus1 / m0
