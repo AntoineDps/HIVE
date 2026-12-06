@@ -99,12 +99,43 @@ def prep(feed):
         label = obj.label
         phi = -np.abs(obj.dataset["xdot"].values) * obj.dataset["xdot"].values
         r = obj.dataset["fhyd_cfd"].values - obj.dataset[base_col].values
-        feed.per_case[label] = {"regressor": phi, "residual": r, "obj": obj}
+        feed.per_case[label] = {
+            "regressor": phi,
+            "residual": r,
+            "t": obj.dataset["t"].values,
+            "obj": obj,
+        }
         all_phi.append(phi)
         all_r.append(r)
 
     feed.global_regressor = np.concatenate(all_phi) if all_phi else None
     feed.global_residual = np.concatenate(all_r) if all_r else None
+
+
+def _trim_force_data(feed, t_warmup, t_causal):
+    """Restrict each case's force regressor and residual to the valid window
+    [t0 + t_warmup, t_end - t_causal], as the response simulations: at the
+    edges the BEM force of the handled data (radiation states started at 0,
+    truncated excitation convolution) is wrong, so the residual is not drag.
+    Global stacks rebuilt from the trimmed cases (pooled, every sample
+    weighs the same)."""
+    for label, entry in feed.per_case.items():
+        t = entry["t"]
+        mask = (t >= t[0] + t_warmup) & (t <= t[-1] - t_causal)
+        if not mask.any():
+            raise ValueError(
+                f"viscous_drag: case '{label}' ({t[-1] - t[0]:.1f} s) shorter than "
+                f"the time margins (t_warmup={t_warmup:.1f} s, t_causal={t_causal:.1f} s)"
+            )
+        entry["regressor"] = entry["regressor"][mask]
+        entry["residual"] = entry["residual"][mask]
+        entry["t"] = t[mask]
+    feed.global_regressor = np.concatenate(
+        [e["regressor"] for e in feed.per_case.values()]
+    )
+    feed.global_residual = np.concatenate(
+        [e["residual"] for e in feed.per_case.values()]
+    )
 
 
 # %% OPTIMIZER — RUN
@@ -155,6 +186,14 @@ def run(opt, feed, config):
 
     if not feed.per_case:
         raise RuntimeError("DDFeed has no valid cases.")
+
+    # force methods: same valid window as the response simulations
+    _trim_force_data(feed, opt.t_warmup, opt.t_causal)
+    log.info(
+        "Force data trimmed to the valid window (t_warmup=%.1fs, t_causal=%.1fs)",
+        opt.t_warmup,
+        opt.t_causal,
+    )
 
     # base model (no drag) — run once, shared across all methods
     tqdm.write("\n  Running base model (no drag)...")
@@ -492,6 +531,7 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
                 continue
 
             f_residual = feed.per_case[label]["residual"]
+            t_residual = feed.per_case[label]["t"]  # trimmed valid window
 
             def _make_df(sr, c_v):
                 """Build CSV using the simrun's clipped time as the axis."""
@@ -511,7 +551,7 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
                 f_base_interp = np.interp(
                     t_out, t_ref, obj.dataset[base_col].to_numpy()
                 )
-                f_res_interp = np.interp(t_out, t_ref, f_residual)
+                f_res_interp = np.interp(t_out, t_residual, f_residual)
 
                 sr_base = base_simruns.get(label)
                 if sr_base is not None:

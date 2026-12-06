@@ -53,6 +53,8 @@ Identifies the quadratic drag coefficient \(c_v\) in \(f_{visc} = -c_v |\dot{x}|
 - **per-case** — \(c_v\) fitted independently to each wave case
 - **global** — single \(c_v\) fitted across all cases pooled together → corresponds to the model output **written to `model.json`**
 
+Every method uses the valid window only: the first `t_warmup` and last `t_causal` seconds (see [Model notes](model.md#notes)) are excluded, from the simulations (`response`) and from the force data (`force`: there the BEM force `base_force` of the handled data is wrong, radiation states start at zero and the excitation convolution is truncated). Global cost: `force` pools every sample of every case (least squares, longer cases weigh more); `response` takes the mean over cases of the objective (each case weighs the same).
+
 ### input JSON config
 
 ```json
