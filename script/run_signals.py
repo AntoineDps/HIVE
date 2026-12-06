@@ -143,8 +143,6 @@ w_fft_filt_22, fft_filt_22 = compute_fft(pto_filt_2, dt)
 # save
 save_signals(file_2, t_2, **{"eta": wave_1, "fpto": pto_filt_2})
 
-plt.tight_layout()
-
 # %% SIGNAL 3: wave elevation (multi-sin) + PTO force (multisin)
 
 # inputs wave
@@ -212,12 +210,20 @@ axes[1].grid(True)
 
 # pto 2
 axes[2].set_title(
-    f"Signal 2: random PTO — period = {tper_2:.1f} s - frequencies: {min(w_2):.2f} to {max(w_2):.2f} rad/s - periods: {min(T_2):.2f} to {max(T_2):.2f} s"
+    f"Signal 2: random PTO — uniform ±{amp_pto_2:.0f} N (seed {seed_2}), low-pass {w_filt_max_2} rad/s (saved: filtered)"
 )
-
-axes[2].plot(w_fft_21, np.abs(fft_21), lw=0.7)
-axes[2].set(ylabel="eta [m]", xlabel="ω [rad/s]")
+axes[2].plot(t_2, pto_2, lw=0.5, color="0.7", label="raw")
+axes[2].plot(t_2, pto_filt_2, lw=0.7, color="green", label="filtered")
+axes[2].set(ylabel="f_pto [N]", xlabel="t [s]")
+axes[2].legend(fontsize=7, loc="upper right")
 axes[2].grid(True)
+
+axes[3].plot(w_fft_22, np.abs(fft_22), lw=0.5, color="0.7", label="raw")
+axes[3].plot(w_fft_filt_22, np.abs(fft_filt_22), lw=0.7, color="green", label="filtered")
+axes[3].axvline(w_filt_max_2, color="k", ls="--", lw=0.7)
+axes[3].set(ylabel="f_pto [N]", xlabel="ω [rad/s]")
+axes[3].legend(fontsize=7, loc="upper right")
+axes[3].grid(True)
 
 # pto 3
 axes[4].set_title(
