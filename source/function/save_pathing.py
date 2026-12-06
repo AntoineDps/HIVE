@@ -15,7 +15,8 @@ def save_pathing(path, filename, file_id, suffix):
     else:
         fullname = "_".join([filename, file_id])
 
-    # build path
-    full_path = (path / fullname).with_suffix(suffix)
+    # build path: append the extension (with_suffix would replace everything
+    # after the last dot, e.g. "T1.5_H0.2_simrun" -> "T1.5_H0.csv")
+    full_path = path / (fullname + suffix)
 
     return full_path

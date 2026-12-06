@@ -152,13 +152,10 @@ class DataHandle:
         """
 
         # try new compact save_name format first
-        if ((case_path / f"{self.save_name}_data").with_suffix(".csv")).is_file():
-            self.dataset = pd.read_csv(
-                (case_path / f"{self.save_name}_data").with_suffix(".csv")
-            )
-            self.wave_params = pd.read_csv(
-                (case_path / f"{self.save_name}_wave").with_suffix(".csv")
-            )
+        # (name + ".csv", as save_pathing: with_suffix would cut a name with a dot)
+        if (case_path / f"{self.save_name}_data.csv").is_file():
+            self.dataset = pd.read_csv(case_path / f"{self.save_name}_data.csv")
+            self.wave_params = pd.read_csv(case_path / f"{self.save_name}_wave.csv")
             self._load_wave_comp(case_path, self.save_name)
             pos = case_path / f"{self.save_name}_{WG_POSITIONS}"
             if pos.is_file():
