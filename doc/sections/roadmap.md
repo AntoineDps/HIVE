@@ -35,6 +35,11 @@ Registered in `run_identify` but untested (no data, no input case). Known issues
 
 Looks for runs in `out/validate_case/` instead of `out/validated_case/`, so it finds nothing. Not used at the moment.
 
+### Metric plots (`source/classes/Metric.py`)
+
+1. The `group` argument of the `metric_stat` / `metric_scalar` plots is never used: one global figure is made for all metrics instead of one per metric group.
+2. With a single case, the standard deviation across cases is NaN (`model_stats.csv` `*_std`), so no ±std band is drawn in `metric_stat`.
+
 ---
 
 ## Pipeline gaps
