@@ -366,7 +366,11 @@ class Plotter:
         if n == 0:
             return
 
-        fig, axes = plt.subplots(1, n, figsize=(5 * n, 4), squeeze=False)
+        # constrained layout: room for the shared colorbar and the suptitle
+        # (a manual subplots_adjust put the last subplot under the colorbar)
+        fig, axes = plt.subplots(
+            1, n, figsize=(5 * n, 4), squeeze=False, layout="constrained"
+        )
         sc = None
         for col, label in enumerate(models):
             ax = axes[0, col]
@@ -396,7 +400,6 @@ class Plotter:
 
         if title:
             fig.suptitle(title)
-        plt.subplots_adjust(right=0.87)
         if save_path:
             Plotter._save(fig, save_path, name, suffix)
         # do NOT close — let plt.show() in run_plots display it
