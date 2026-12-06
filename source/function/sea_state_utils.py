@@ -56,6 +56,8 @@ def eta2S(t, eta, freq="f"):
 
     Nz = len(z)
     A = z * 2 / N  # multipply by 2 and account for N
+    if N % 2 == 0:
+        A[-1] /= 2  # Nyquist bin: no negative-frequency twin, not doubled
 
     S_f_fft = 0.5 * A**2 / df  # spectral frequencies
     f_fft = df * np.arange(
