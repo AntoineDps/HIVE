@@ -57,7 +57,8 @@ A run that fails (e.g. diverges) is logged with its error and the others continu
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": 42
     }
   ],
   "solvers": [
@@ -104,6 +105,7 @@ The simulation starts from the CFD state at the first time step. A wave-only cas
 | `dw` | `float` | rad/s | Frequency step of the components |
 | `w_end` | `float` | rad/s | Highest component frequency |
 | `wave_energy_fraction` | `float` | — | Energy fraction of the components kept around the peak |
+| `seed` | `int` \| `null` | — | Seed of the random phases of an irregular wave: an integer gives the same wave at every run (reproducible); `null` draws new phases at each run. No effect on a regular wave |
 
 A synthetic wave has no time step of its own: it is generated once from its components and evaluated on each solver grid, so every solver sees the same wave (a warning is printed if components exceed the Nyquist frequency \(\pi / dt\)). The wave water depth is the BEM depth of the models. The PTO gains come from each model (a synthetic wave has no CFD gains, so `"cfd"` PTO gains are an error).
 

@@ -225,6 +225,7 @@ SYNTHETIC_KEYS = {
     "dw",
     "w_end",
     "wave_energy_fraction",
+    "seed",
 }
 
 
@@ -248,6 +249,7 @@ def _load_synthetic(ws: dict, solver_cfg: dict, water_depth) -> list:
         w_end=ws["w_end"],
         energy_fraction=ws["wave_energy_fraction"],
         water_depth=water_depth,
+        seed=ws["seed"],
     )
     return [
         {

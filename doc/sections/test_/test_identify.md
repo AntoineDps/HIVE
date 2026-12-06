@@ -30,7 +30,8 @@ This test identifies the PI gains \((B_{pto}, K_{pto})\) maximising the mean dam
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": null
     }
   ],
   "base_model": "lin_syn",

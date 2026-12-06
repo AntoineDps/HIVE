@@ -145,7 +145,8 @@ In this test, the impact of solver type and dt is observed through the convergen
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": 42
     }
   ],
   "solvers": [
@@ -243,7 +244,8 @@ The buoy mesh convergence is studied here in terms of the resulting WEC dynamics
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": 42
     }
   ],
   "solvers": [
@@ -375,7 +377,8 @@ This test studies the impact of the number of wave components considered in the 
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": 42
     }
   ],
   "solvers": [

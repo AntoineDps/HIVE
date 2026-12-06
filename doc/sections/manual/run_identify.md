@@ -227,7 +227,8 @@ Identifies per-sea-state PI controller gains \((B_{pto}, K_{pto})\) that maximis
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": null
     }
   ],
   "base_model": "lin_syn",
@@ -284,6 +285,7 @@ Identification runs on all waves together — there is no separate pass per entr
 | `dw` | `float` | Frequency step of the components [rad/s] |
 | `w_end` | `float` | Highest component frequency [rad/s] |
 | `wave_energy_fraction` | `float` | Energy fraction of the components kept around the peak |
+| `seed` | `int` \| `null` | Seed of the random phases of an irregular wave (integer: same wave at every run; `null`: new phases at each run). No effect on a regular wave |
 
 The synthetic wave is generated at the solver `dt`, at the BEM water depth of the base model.
 

@@ -192,10 +192,13 @@ def param2S(T, H, x, freq="f", gamma=3.3, type="JONSWAP"):
     return S
 
 
-def S2eta(x, S, t, freq="f"):
+def S2eta(x, S, t, freq="f", seed=None):
+    """Random-phase realisation of the spectrum S. seed: int for a
+    reproducible wave (same phases at every run), None for new phases."""
 
     L = len(S)
-    phi = (np.random.rand(L) - 0.5) * 2 * np.pi  # random phases in [-π, π]
+    rng = np.random.default_rng(seed)
+    phi = rng.uniform(-np.pi, np.pi, L)  # random phases in [-π, π]
     eta = np.zeros_like(t)
     A = []
 

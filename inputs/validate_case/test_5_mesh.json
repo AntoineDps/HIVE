@@ -26,7 +26,8 @@
       "duration": 150,
       "dw": 0.01,
       "w_end": 8.0,
-      "wave_energy_fraction": 0.999
+      "wave_energy_fraction": 0.999,
+      "seed": 42
     }
   ],
   "solvers": [
