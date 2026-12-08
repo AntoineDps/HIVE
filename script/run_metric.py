@@ -559,7 +559,8 @@ def main():
     _plot("report", build_report, metric_results, metric_groups,
           metric_dir / "report.pdf",
           {"validated_case": config.validated_case, "config": config_path.name,
-           "reference": ref_label, "t_warmup": t_warmup, "t_causal": t_causal})
+           "reference": ref_label, "t_warmup": t_warmup, "t_causal": t_causal,
+           "run_dir": run_dir})
     log.info("Done.")
 
 

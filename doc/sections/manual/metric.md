@@ -92,16 +92,19 @@ One report per `run_metric` run, built from the same results as the CSVs (`sourc
 **Requires a LaTeX distribution** (MiKTeX or TeX Live, `pdflatex` on the PATH, packages: stix2, geometry, booktabs, longtable, xcolor, placeins, enumitem, caption, fancyhdr, lastpage, hyperref). Without `pdflatex`, or when the compilation fails, only `report/report.tex` and the figures are written and a warning names the LaTeX log; the CSVs and plots are not affected. The `.tex` can be edited and compiled by hand.
 
 - **Cover**: validated case, metric config, reference, number of sea states and models, date, git commit of the code ("+ local changes" when the code differs from the commit), contents with page numbers.
-- **1 Setup**: what is compared and how (window), table of model runs, table of sea states (Hs, Te, PTO coefficients).
+- **1 Setup**: what is compared and how (window), table of model runs with their number and color (used in every figure and table), table of sea states (Hs, Te, PTO coefficients).
 - **2 Summary**: main metrics per model (mean ± std over the sea states, best highlighted). Runs without valid metrics (NaN in the window, e.g. a diverged simulation) are named.
-- **3 Time series**, one subsection per sea state: x and ẋ over the valid window and a zoom with the paired peaks (reference cycles shaded); Welch spectra of x and ẋ.
-- **4 Phase and lag**, one subsection per sea state: table of the phase metrics (cross-correlation lag and peak, Hilbert circular mean and std, x and ẋ); cross-correlation curves; Hilbert phase roses with their circular mean.
-- **5 Peak errors**: statistics of the per-peak errors within each sea state, absolute and relative.
-- **6 Across sea states**: main metrics over the sea states per model; Te × Hs maps of NRMSE_true x, the mean power error, the Hilbert phase of x and the relative crest error of x (signed metrics on a scale centred on 0). With one sea state, a one-line note.
-- **7 Across models**: per sea state, the main metrics of each model and their mean ± std over the models (figure and table, as `case_stats.csv`).
+- **3 Time series**, one subsection per sea state: x and ẋ over the valid window and a zoom with the paired peaks (reference cycles shaded); Welch spectra of x and ẋ; wave elevation η at the buoy (the same input for every run: a check) and absorbed power (valid window and zoom).
+- **4 Hydrodynamic force**, one subsection per sea state with `F_hyd` in the data: table of the mean and std of the total fluid force `F_hyd` and of its parts; figure of `F_hyd` (reference and models, valid window and zoom), its hydrostatic part `F_hyd − (F_exc + F_rad + F_drag)` (= `F_static + mg`) and its hydrodynamic part `F_exc + F_rad + F_drag` (models only: the CFD gives the total).
+- **5 Phase and lag**, one subsection per sea state: table of the phase metrics (cross-correlation lag and peak, Hilbert circular mean and std, x and ẋ); cross-correlation curves; Hilbert phase roses with their circular mean.
+- **6 Peak errors**: statistics of the per-peak errors within each sea state, absolute and relative.
+- **7 Across sea states**: main metrics over the sea states per model; Te × Hs maps of NRMSE_true x, the mean power error, the Hilbert phase of x and the relative crest error of x (signed metrics on a scale centred on 0). With one sea state, a one-line note.
+- **8 Across models**: per sea state, the main metrics of each model and their mean ± std over the models (figure and table, as `case_stats.csv`).
 - **Appendix A**: the table of all scalar metrics per sea state, with the reference column (power and force statistics).
 - **Appendix B**: every metric, grouped as in the table above, with the aggregated files and the other outputs.
+- **Appendix C**: the inputs, verbatim: metric config, validation config and each model definition (`model.json`), as copied in the validated case folder.
 
+Relative errors (`*rel_error*`) are shown in % in the report; the CSVs keep fractions. The contents list the sections only.
 Sections follow on without page breaks (only the title page stands alone). Tables up to 25 rows are floats; longer ones continue over pages.
 
 Main metrics: NRMSE_true and NRMSE_rge (÷ RMS and ÷ range of the reference) of x and ẋ, RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio.

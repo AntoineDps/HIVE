@@ -29,14 +29,18 @@ from source.function.fs_utils import rmtree_retry
 #                    1 Setup            models, sea states, method
 #                    2 Summary          main metrics per model
 #                    3 Time series      per sea state: x, xdot (full, zoom
-#                                       with peaks), spectra
-#                    4 Phase and lag    per sea state: phase metrics,
+#                                       with peaks), spectra, eta, Pabs
+#                    4 Hydrodynamic force per sea state: total fluid force,
+#                                       hydrostatic and hydrodynamic parts
+#                    5 Phase and lag    per sea state: phase metrics,
 #                                       cross-correlation, Hilbert roses
-#                    5 Peak errors      statistics within each sea state
-#                    6 Across sea states (2+ cases) statistics, Te x Hs maps
-#                    7 Across models    spread of each sea state over models
+#                    6 Peak errors      statistics within each sea state
+#                    7 Across sea states (2+ cases) statistics, Te x Hs maps
+#                    8 Across models    spread of each sea state over models
 #                    Appendix A          all scalar metrics per sea state
 #                    Appendix B          metric definitions
+#                    Appendix C          inputs (configs, model definitions)
+#                  Relative errors are shown in % (fractions in the CSVs).
 #                  Sections follow on (no page break), except after the cover.
 #                  Without pdflatex (MiKTeX / TeX Live) only the .tex and the
 #                  figures are written, with a warning.
@@ -71,11 +75,11 @@ SUMMARY_METRICS = [
     ("nrmse_rge_xdot", f"NRMSE_rge {XD}", "low"),
     ("rmse_x", "RMSE x [m]", "low"),
     ("offset_x", "offset x [m]", "abs"),
-    ("peak_crest_rel_error_mean_x", "crest x, relative error", "abs"),
-    ("peak_trough_rel_error_mean_x", "trough x, relative error", "abs"),
+    ("peak_crest_rel_error_mean_x", "crest x, relative error [%]", "abs"),
+    ("peak_trough_rel_error_mean_x", "trough x, relative error [%]", "abs"),
     ("phase_mean_deg_x", "phase x [deg]", "abs"),
     ("corr_peak_x", "correlation peak x", "high"),
-    ("rel_error_mean_Pabs", "mean power, relative error", "abs"),
+    ("rel_error_mean_Pabs", "mean power, relative error [%]", "abs"),
     ("time_ratio", "time ratio", "high"),
 ]
 
@@ -83,9 +87,9 @@ SUMMARY_METRICS = [
 # color scale centred on 0
 GRID_METRICS = [
     ("nrmse_true_x", "NRMSE_true x", False),
-    ("rel_error_mean_Pabs", "mean power, rel. error", True),
+    ("rel_error_mean_Pabs", "mean power, rel. error [%]", True),
     ("phase_mean_deg_x", "phase x [deg]", True),
-    ("peak_crest_rel_error_mean_x", "crest x, rel. error", True),
+    ("peak_crest_rel_error_mean_x", "crest x, rel. error [%]", True),
 ]
 
 ZOOM_PERIODS = 6  # zoom window of the per-case x figure [reference periods]
@@ -247,6 +251,12 @@ def _best_index(values, better: str):
     return int(np.nanargmin(arr))
 
 
+def _pct(key: str) -> float:
+    """Scale of a metric in the report: relative errors in % (fractions in
+    the CSVs)."""
+    return 100.0 if "rel_error" in key else 1.0
+
+
 def _better_of(key: str) -> str:
     """Direction for any scalar key (per-case table highlight)."""
     if key.startswith(("corr_peak", "time_ratio")):
@@ -321,12 +331,13 @@ class _Tex:
     def add(self, s: str):
         self.lines.append(s)
 
-    def section(self, title: str, level: int = 1, clear: bool = False):
+    def section(self, title: str, level: int = 1, clear: bool = False, label: str = None):
         if clear:
             self.add(r"\clearpage")
         elif level == 2:
             self.add(r"\FloatBarrier")  # figures stay in their subsection
-        self.add("\\" + ("section" if level == 1 else "subsection") + "{" + _tex(title) + "}")
+        self.add("\\" + ("section" if level == 1 else "subsection") + "{" + _tex(title) + "}"
+                 + (rf"\label{{{label}}}" if label else ""))
 
     def paragraph(self, text: str, raw: bool = False):
         self.add((text if raw else _tex(text)) + "\n")
@@ -439,28 +450,49 @@ def _window(group_info, t_w, t_c):
 SERIES = (("x", "x [m]", "x"), ("xdot", f"{XD} [m/s]", XD))
 
 
-def _draw_series(group_info, data, colors, t_w, t_c):
+def _legend(ax, models, colors, present, ref="reference", ref_ls="-", **kw):
+    """Legend with the run tags (line labels stay the full model labels)."""
+    handles = [Line2D([], [], color="k", lw=1.1, ls=ref_ls)] if ref else []
+    labels = [ref] if ref else []
+    for m in models:
+        if m in present:
+            handles.append(Line2D([], [], color=colors[m], lw=1.2))
+            labels.append(_run_tag(models, m))
+    ax.legend(handles, labels, fontsize=kw.pop("fontsize", 6.5), **kw)
+
+
+def _plot_runs(ax, group_info, data, colors, t_s, t_e, col, scale=1.0, ref=True):
+    """Reference (black) and model runs of one column over [t_s, t_e]."""
+    objs = ([(group_info["reference"], "k", 1.1, "reference")] if ref else []) + [
+        (sr, colors[sr.label], 0.8, sr.label) for sr in group_info["models"]
+        if sr.label in data["scalars"]]
+    for obj, c, lw, lbl in objs:
+        if col not in obj.dataset.columns:
+            continue
+        t = obj.dataset["t"].to_numpy()
+        k = (t >= t_s) & (t <= t_e)
+        ax.plot(t[k], obj.dataset[col].to_numpy()[k] * scale, color=c, lw=lw,
+                alpha=1.0 if c == "k" else 0.9, label=lbl)
+
+
+def _zoom(ax, t_s, t_e, T):
+    if np.isfinite(T):
+        mid = 0.5 * (t_s + t_e)
+        ax.set_xlim(mid - ZOOM_PERIODS * T / 2, mid + ZOOM_PERIODS * T / 2)
+
+
+def _draw_series(group_info, data, colors, models, t_w, t_c):
     """x and xdot: valid window and a zoom with the paired peaks."""
     def draw(fig, rect):
-        ref = group_info["reference"]
-        t_s, t_e, t_full, m, T = _window(group_info, t_w, t_c)
+        t_s, t_e, _, _, T = _window(group_info, t_w, t_c)
         gs = _grid(fig, rect, 4, 1, hspace=0.5)
         for v, (var, ylab, name) in enumerate(SERIES):
             axes = [fig.add_subplot(gs[2 * v]), fig.add_subplot(gs[2 * v + 1])]
             for ax in axes:
-                ax.plot(t_full[m], ref.dataset[var].to_numpy()[m], color="k", lw=1.1, label="reference")
-                for sr in group_info["models"]:
-                    if sr.label not in data["scalars"]:
-                        continue
-                    t = sr.dataset["t"].to_numpy()
-                    k = (t >= t_s) & (t <= t_e)
-                    ax.plot(t[k], sr.dataset[var].to_numpy()[k], lw=0.8, alpha=0.9,
-                            color=colors[sr.label], label=sr.label)
+                _plot_runs(ax, group_info, data, colors, t_s, t_e, var)
                 ax.set_ylabel(ylab, fontsize=8)
                 _small(ax)
-            if np.isfinite(T):
-                mid = 0.5 * (t_s + t_e)
-                axes[1].set_xlim(mid - ZOOM_PERIODS * T / 2, mid + ZOOM_PERIODS * T / 2)
+            _zoom(axes[1], t_s, t_e, T)
             if data.get("peaks"):
                 SimRun._draw_peaks(axes[1], data["peaks"], var)
                 if axes[1].get_legend():
@@ -470,12 +502,84 @@ def _draw_series(group_info, data, colors, t_w, t_c):
             axes[1].set_title(f"{name}, zoom on {ZOOM_PERIODS} periods: crests ▲, troughs ▼ "
                               "(reference open black), reference cycles shaded alternately", fontsize=8)
             if v == 0:
-                axes[0].legend(fontsize=6.5, ncol=2, loc="upper right")
+                _legend(axes[0], models, colors, data["scalars"], ncol=4, loc="upper right")
         axes[1].set_xlabel("t [s]", fontsize=8)
     return draw
 
 
-def _draw_spec(data, colors):
+def _draw_wave_power(group_info, data, colors, models, t_w, t_c):
+    """Wave elevation (input check) and absorbed power, valid window and zoom."""
+    def draw(fig, rect):
+        t_s, t_e, _, _, T = _window(group_info, t_w, t_c)
+        gs = _grid(fig, rect, 3, 1, hspace=0.5)
+        panels = [("eta", "η [m]", 1.0, "wave elevation η at the buoy, valid window"),
+                  ("Pabs", "Pabs [kW]", 1e-3, "absorbed power, valid window"),
+                  ("Pabs", "Pabs [kW]", 1e-3, f"absorbed power, zoom on {ZOOM_PERIODS} periods")]
+        for i, (col, ylab, scale, title) in enumerate(panels):
+            ax = fig.add_subplot(gs[i])
+            _plot_runs(ax, group_info, data, colors, t_s, t_e, col, scale)
+            if i == 2:
+                _zoom(ax, t_s, t_e, T)
+            ax.set_ylabel(ylab, fontsize=8)
+            _small(ax, title)
+            if i == 0:
+                _legend(ax, models, colors, data["scalars"], ncol=4, loc="upper right")
+        ax.set_xlabel("t [s]", fontsize=8)
+    return draw
+
+
+FORCE_PARTS = ("F_exc", "F_rad", "F_drag")  # hydrodynamic part of F_hyd
+
+
+def _force_parts(obj):
+    """(total, hydrostatic part, hydrodynamic part) of F_hyd [N] for one run;
+    the parts are None when the role columns are missing (CFD reference)."""
+    ds = obj.dataset
+    if "F_hyd" not in ds.columns:
+        return None, None, None
+    tot = ds["F_hyd"].to_numpy()
+    if not all(c in ds.columns for c in FORCE_PARTS):
+        return tot, None, None
+    dyn = sum(ds[c].to_numpy() for c in FORCE_PARTS)
+    return tot, tot - dyn, dyn
+
+
+def _has_forces(group_info) -> bool:
+    return any("F_hyd" in o.dataset.columns
+               for o in [group_info["reference"]] + list(group_info["models"]))
+
+
+def _draw_forces(group_info, data, colors, models, t_w, t_c):
+    """Total fluid force (reference and models), its hydrostatic and
+    hydrodynamic parts (models), in kN."""
+    def draw(fig, rect):
+        t_s, t_e, _, _, T = _window(group_info, t_w, t_c)
+        gs = _grid(fig, rect, 4, 1, hspace=0.5)
+        objs = [(group_info["reference"], "k", 1.1)] + [
+            (sr, colors[sr.label], 0.8) for sr in group_info["models"] if sr.label in data["scalars"]]
+        titles = ["total fluid force F_hyd, valid window",
+                  f"total fluid force F_hyd, zoom on {ZOOM_PERIODS} periods",
+                  "hydrostatic part F_hyd − (F_exc + F_rad + F_drag), zoom",
+                  "hydrodynamic part F_exc + F_rad + F_drag, zoom"]
+        axes = [fig.add_subplot(gs[i]) for i in range(4)]
+        for obj, c, lw in objs:
+            parts = _force_parts(obj)
+            t = obj.dataset["t"].to_numpy()
+            k = (t >= t_s) & (t <= t_e)
+            for i, y in enumerate((parts[0], parts[0], parts[1], parts[2])):
+                if y is not None:
+                    axes[i].plot(t[k], y[k] * 1e-3, color=c, lw=lw, alpha=1.0 if c == "k" else 0.9)
+        for i, ax in enumerate(axes):
+            if i:
+                _zoom(ax, t_s, t_e, T)
+            ax.set_ylabel("force [kN]", fontsize=8)
+            _small(ax, titles[i])
+        _legend(axes[0], models, colors, data["scalars"], ncol=4, loc="upper right")
+        axes[-1].set_xlabel("t [s]", fontsize=8)
+    return draw
+
+
+def _draw_spec(data, colors, models):
     """Welch spectra of x and xdot."""
     def draw(fig, rect):
         gs = _grid(fig, rect, 1, 2, wspace=0.3)
@@ -485,9 +589,9 @@ def _draw_spec(data, colors):
         w_pk = w[pos][np.argmax(s[pos])] if pos.any() else 0.0
         for col, (var, unit) in enumerate((("x", "m² s/rad"), ("xdot", "m²/s/rad"))):
             ax = fig.add_subplot(gs[0, col])
-            ax.plot(sr["w"], sr[var], color="k", lw=1.1, label="reference")
+            ax.plot(sr["w"], sr[var], color="k", lw=1.1)
             for label, d in data["spec"].items():
-                ax.plot(d["w"], d[var], lw=0.8, alpha=0.9, color=colors[label], label=label)
+                ax.plot(d["w"], d[var], lw=0.8, alpha=0.9, color=colors[label])
             if w_pk > 0:
                 ax.set_xlim(0, 4 * w_pk)
             ax.set_ylim(bottom=0)
@@ -495,20 +599,20 @@ def _draw_spec(data, colors):
             ax.set_ylabel(f"S [{unit}]", fontsize=8)
             _small(ax, f"spectrum of {XD if var == 'xdot' else 'x'}")
             if col == 0:
-                ax.legend(fontsize=6, loc="upper right")
+                _legend(ax, models, colors, data["spec"], fontsize=6, loc="upper right")
     return draw
 
 
-def _draw_corr(data, colors, T):
+def _draw_corr(data, colors, T, models):
     """Normalised cross-correlation of x and xdot with the reference."""
     def draw(fig, rect):
         gs = _grid(fig, rect, 1, 2, wspace=0.3)
         cr = data["corr_ref"]
         for col, var in enumerate(("x", "xdot")):
             ax = fig.add_subplot(gs[0, col])
-            ax.plot(cr["lag_s"], cr[var], color="k", lw=1.0, ls="--", label="reference autocorrelation")
+            ax.plot(cr["lag_s"], cr[var], color="k", lw=1.0, ls="--")
             for label, d in data["corr"].items():
-                ax.plot(d["lag_s"], d[var], lw=0.8, alpha=0.9, color=colors[label], label=label)
+                ax.plot(d["lag_s"], d[var], lw=0.8, alpha=0.9, color=colors[label])
             ax.axvline(0, color="0.5", lw=0.6, ls=":")
             if np.isfinite(T):
                 ax.set_xlim(-CORR_PERIODS * T, CORR_PERIODS * T)
@@ -516,7 +620,8 @@ def _draw_corr(data, colors, T):
             ax.set_ylabel("correlation", fontsize=8)
             _small(ax, f"cross-correlation of {XD if var == 'xdot' else 'x'}")
             if col == 0:
-                ax.legend(fontsize=6, loc="lower left")
+                _legend(ax, models, colors, data["corr"], ref="reference autocorrelation",
+                        ref_ls="--", fontsize=6, loc="lower left")
     return draw
 
 
@@ -562,7 +667,7 @@ def _draw_across(metric_results, models, colors):
             ax = fig.add_subplot(gs[i // 2, i % 2])
             for j, m in enumerate(models):
                 vals = [d["scalars"].get(m, {}).get(key, np.nan) for d in metric_results.values()]
-                vals = np.array(vals, dtype=float)
+                vals = np.array(vals, dtype=float) * _pct(key)
                 vals = vals[np.isfinite(vals)]
                 if not vals.size:
                     continue
@@ -596,7 +701,7 @@ def _draw_across_models(metric_results, models, colors):
                 sc = metric_results[g]["scalars"]
                 vals = []
                 for k, m in enumerate(models):
-                    v = sc.get(m, {}).get(key, np.nan)
+                    v = sc.get(m, {}).get(key, np.nan) * _pct(key)
                     if np.isfinite(v):
                         ax.scatter(j + 0.1 + k * width, v, s=10, color=colors[m], zorder=3)
                         vals.append(v)
@@ -624,10 +729,10 @@ CASE_STATS = [
     ("x trough peak error", "peak_trough_error_{}_x", "m"),
     (f"{XD} crest peak error", "peak_crest_error_{}_xdot", "m/s"),
     (f"{XD} trough peak error", "peak_trough_error_{}_xdot", "m/s"),
-    ("x crest peak, relative error", "peak_crest_rel_error_{}_x", "-"),
-    ("x trough peak, relative error", "peak_trough_rel_error_{}_x", "-"),
-    (f"{XD} crest peak, relative error", "peak_crest_rel_error_{}_xdot", "-"),
-    (f"{XD} trough peak, relative error", "peak_trough_rel_error_{}_xdot", "-"),
+    ("x crest peak, relative error", "peak_crest_rel_error_{}_x", "%"),
+    ("x trough peak, relative error", "peak_trough_rel_error_{}_x", "%"),
+    (f"{XD} crest peak, relative error", "peak_crest_rel_error_{}_xdot", "%"),
+    (f"{XD} trough peak, relative error", "peak_trough_rel_error_{}_xdot", "%"),
 ]
 
 
@@ -648,7 +753,8 @@ def _draw_case_stats(metric_results, models, colors):
                 c = colors[m]
                 for j, g in enumerate(groups):
                     sc = metric_results[g]["scalars"].get(m, {})
-                    mean, std, mn, mx = (sc.get(key(pattern, st), np.nan) for st in ("mean", "std", "min", "max"))
+                    mean, std, mn, mx = (sc.get(key(pattern, st), np.nan) * _pct(pattern)
+                                         for st in ("mean", "std", "min", "max"))
                     if not np.isfinite(mean):
                         continue
                     x = j + (k - (len(models) - 1) / 2) * width
@@ -681,7 +787,7 @@ def _draw_maps(metric_results, models):
                    width_ratios=[1] * nm + [0.06 * max(nm, 2)])
         for r, (key, lbl, signed) in enumerate(GRID_METRICS):
             vals = np.array([[metric_results[g]["scalars"].get(m, {}).get(key, np.nan)
-                              for (_, _, g) in pts] for m in models], dtype=float)
+                              for (_, _, g) in pts] for m in models], dtype=float) * _pct(key)
             fin = vals[np.isfinite(vals)]
             if signed:  # centred on 0
                 vmax = np.abs(fin).max() if fin.size and np.abs(fin).max() > 0 else 1.0
@@ -746,11 +852,11 @@ def _cover(doc, info, metric_results):
     doc.lines += [r"\textbf{" + _tex(k) + "} & " + _tex(v) + r" \\" for k, v in rows]
     doc.add(r"\end{tabular}")
     doc.add(r"\vspace{1em}\hrule\vspace{1em}")
-    doc.add(r"\tableofcontents")
+    doc.add(r"\setcounter{tocdepth}{1}\tableofcontents")  # sections only: it grows with the cases
     doc.add(r"\clearpage")
 
 
-def _setup(doc, info, metric_results, models):
+def _setup(doc, info, metric_results, models, colors):
     doc.section("Setup")
     ref = info.get("reference", "cfd")
     ref_txt = "the CFD simulation of each sea state" if ref == "cfd" else f"the simulation of {ref}"
@@ -760,15 +866,21 @@ def _setup(doc, info, metric_results, models):
         f"{info.get('t_warmup', 0):.1f} s of warm-up are cut at the start and "
         f"{info.get('t_causal', 0):.1f} s at the end (causal margin of the models). "
         f"Metrics are computed on the displacement x and velocity {XD} of the body, plus the mean "
-        "absorbed power and the solver speed. Their definitions are in Appendix B; every value "
-        "of this report is also in the CSV files of the metric folder."
+        "absorbed power and the solver speed. Their definitions are in Appendix B, the inputs of "
+        "the runs in Appendix C; every value of this report is also in the CSV files of the "
+        "metric folder (relative errors as fractions there, in % in this report)."
     )
+    for i, m in enumerate(models):
+        r, g, b = colors[m][:3]
+        doc.add(rf"\definecolor{{run{i + 1}}}{{rgb}}{{{r:.3f},{g:.3f},{b:.3f}}}")
     doc.table(
-        ["Run", "Model", "Solver (method, dt, interpolation)"],
-        [[str(i + 1), _tex(m.split(" | ")[0]), _tex(m.split(" | ", 1)[1] if " | " in m else "")]
+        ["Run", "Color", "Model", "Solver (method, dt, interpolation)"],
+        [[str(i + 1), rf"\textcolor{{run{i + 1}}}{{\rule{{1.6em}}{{0.9ex}}}}",
+          _tex(m.split(" | ")[0]), _tex(m.split(" | ", 1)[1] if " | " in m else "")]
          for i, m in enumerate(models)],
-        "Model runs compared (model and solver). The run numbers label the models in the figures.",
-        align=r"r l p{0.6\textwidth}", label="tab:runs",
+        "Model runs compared (model and solver). The run numbers and colors label the models "
+        "in the figures and tables.",
+        align=r"r c l p{0.55\textwidth}", label="tab:runs",
     )
     rows = []
     for g, d in metric_results.items():
@@ -785,7 +897,7 @@ def _summary(doc, metric_results, models):
     n_cases = len(metric_results)
     per_model = {m: pd.DataFrame([d["scalars"][m] for d in metric_results.values()
                                   if m in d["scalars"]]) for m in models}
-    stats = {m: {k: _mean_std(df[k]) if k in df else (np.nan, np.nan)
+    stats = {m: {k: _mean_std(df[k] * _pct(k)) if k in df else (np.nan, np.nan)
                  for k, _, _ in SUMMARY_METRICS} for m, df in per_model.items()}
     over = f"over the {n_cases} sea states" if n_cases > 1 else "on the sea state"
     failed = [m for m in models if not np.isfinite(stats[m]["nrmse_true_x"][0])]
@@ -802,9 +914,9 @@ def _summary(doc, metric_results, models):
         if i is not None and len(models) > 1:
             hl.add((r, i + 1))
     doc.table(["Metric"] + [_run_header(models, m) for m in models], rows,
-              f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE_true / NRMSE_rge / "
-              "RMSE, closest to 0 for signed errors, largest correlation and time ratio). All "
-              "metrics: model_stats.csv, and Appendix A per sea state.", hl)
+              f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE_true / "
+              "NRMSE_rge / RMSE, closest to 0 for signed errors, largest correlation and time ratio). "
+              "All metrics: model_stats.csv, and Appendix A per sea state.", hl)
 
 
 def _case_text(group, data) -> str:
@@ -830,27 +942,93 @@ def _cases(metric_results, groups):
     return [g for g, d in metric_results.items() if d["scalars"] and g in groups]
 
 
-def _time_series(doc, metric_results, groups, colors, t_w, t_c):
-    doc.section("Time series")
+def _time_series(doc, metric_results, groups, models, colors, t_w, t_c):
+    doc.section("Time series", label="sec:ts")
     doc.paragraph(
-        f"One subsection per sea state: displacement x and velocity {XD} over the valid window, "
-        "a zoom with the paired peaks used by the peak metrics (Section 5), and the Welch spectra.")
+        r"One subsection per sea state: displacement x and velocity $\dot{x}$ over the valid "
+        r"window, with a zoom on the paired peaks used by the peak metrics "
+        r"(Section~\ref{sec:peaks}); the Welch spectra; the wave elevation at the buoy (the same "
+        r"input for every run: a check) and the absorbed power.", raw=True)
     for group in _cases(metric_results, groups):
         data = metric_results[group]
         n = len(doc.lines)
         try:
             doc.section(f"Sea state {_short_case(group)}", level=2)
             doc.paragraph(_case_text(group, data), raw=True)
-            doc.figure(_draw_series(groups[group], data, colors, t_w, t_c),
+            doc.figure(_draw_series(groups[group], data, colors, models, t_w, t_c),
                        f"{_short_case(group)}: displacement x and velocity {XD}, valid window and "
                        "zoom with the paired peaks.", height_in=7.6)
             if data.get("spec_ref") is not None and data.get("spec"):
-                doc.figure(_draw_spec(data, colors),
+                doc.figure(_draw_spec(data, colors, models),
                            f"{_short_case(group)}: Welch spectra of x and {XD} "
                            f"({WELCH_SEGMENT_S:.0f} s segments).", height_in=2.5)
+            doc.figure(_draw_wave_power(groups[group], data, colors, models, t_w, t_c),
+                       f"{_short_case(group)}: wave elevation at the buoy (input of the runs) "
+                       "and absorbed power.", height_in=5.4)
         except Exception as e:
             log.error("report: time series of %s failed: %s", group, e)
             del doc.lines[n:]  # no half-written subsection
+
+
+FORCE_ROWS = [  # (label, part, statistic): values in kN
+    ("F_hyd, mean", "tot", np.mean),
+    ("F_hyd, std", "tot", np.std),
+    ("hydrostatic part, std", "hs", np.std),
+    ("hydrodynamic part, std", "hd", np.std),
+    ("F_exc, std", "F_exc", np.std),
+    ("F_rad, std", "F_rad", np.std),
+    ("F_drag, std", "F_drag", np.std),
+]
+
+
+def _force_table_rows(group_info, data, models, t_w, t_c):
+    """Rows of the force table (columns: reference, then the runs), kN."""
+    t_s, t_e = _window(group_info, t_w, t_c)[:2]
+    objs = [group_info["reference"]] + [sr for m in models for sr in group_info["models"]
+                                        if sr.label == m and m in data["scalars"]]
+    cols = []
+    for obj in objs:
+        t = obj.dataset["t"].to_numpy()
+        k = (t >= t_s) & (t <= t_e)
+        tot, hs, hd = _force_parts(obj)
+        p = {"tot": tot, "hs": hs, "hd": hd}
+        for c in FORCE_PARTS:
+            p[c] = obj.dataset[c].to_numpy() if c in obj.dataset.columns else None
+        cols.append([fn(p[part][k]) * 1e-3 if p[part] is not None else np.nan
+                     for _, part, fn in FORCE_ROWS])
+    rows = [[_tex(lbl)] + [_num(c[r]) for c in cols] for r, (lbl, _, _) in enumerate(FORCE_ROWS)]
+    return rows, objs
+
+
+def _forces(doc, metric_results, groups, models, colors, t_w, t_c):
+    cases = [g for g in _cases(metric_results, groups) if _has_forces(groups[g])]
+    if not cases:
+        return
+    doc.section("Hydrodynamic force")
+    doc.paragraph(
+        r"Total fluid force on the buoy $F_\mathrm{hyd}$ (pressure and viscous, including the "
+        r"buoyancy at rest $mg$), the quantity the CFD gives. In the models it is the sum of a "
+        r"hydrostatic part ($F_\mathrm{static} + mg$, restoring and buoyancy) and a hydrodynamic "
+        r"part (excitation $F_\mathrm{exc}$, radiation $F_\mathrm{rad}$ and drag "
+        r"$F_\mathrm{drag}$). The CFD total is not split: only the totals compare directly.",
+        raw=True)
+    for group in cases:
+        data = metric_results[group]
+        n = len(doc.lines)
+        try:
+            doc.section(f"Sea state {_short_case(group)}", level=2)
+            rows, objs = _force_table_rows(groups[group], data, models, t_w, t_c)
+            header = ["Force [kN]", "reference"] + [
+                _run_header(models, o.label) for o in objs[1:]]
+            doc.table(header, rows, f"{_short_case(group)}: mean and standard deviation of the "
+                      "fluid force and of its parts over the valid window, in kN (--- : not "
+                      "available, the CFD gives the total only).")
+            doc.figure(_draw_forces(groups[group], data, colors, models, t_w, t_c),
+                       f"{_short_case(group)}: total fluid force (reference and models), and its "
+                       "hydrostatic and hydrodynamic parts in the models.", height_in=7.0)
+        except Exception as e:
+            log.error("report: forces of %s failed: %s", group, e)
+            del doc.lines[n:]
 
 
 PHASE_ROWS = [  # (key pattern with {} = x or xdot, label)
@@ -889,7 +1067,7 @@ def _phase(doc, metric_results, groups, models, colors, t_w, t_c):
                       f"Phase and lag metrics of {_short_case(group)}. Green: best model per row.", hl)
             if data.get("corr"):
                 T = _window(groups[group], t_w, t_c)[4]
-                doc.figure(_draw_corr(data, colors, T),
+                doc.figure(_draw_corr(data, colors, T, models),
                            f"{_short_case(group)}: normalised cross-correlation with the reference "
                            f"(± {CORR_PERIODS} periods; dashed: reference autocorrelation).",
                            height_in=2.5)
@@ -904,12 +1082,12 @@ def _phase(doc, metric_results, groups, models, colors, t_w, t_c):
 
 
 def _peaks(doc, metric_results, models, colors):
-    doc.section("Peak errors")
+    doc.section("Peak errors", label="sec:peaks")
     doc.paragraph(
-        f"Distribution of the per-peak errors of x and {XD} (crests and troughs) within each sea "
-        "state, in physical units (absolute) and divided by the mean reference peak of the sea "
-        "state (relative). Per model and sea state: line = mean, band = ± std, whiskers = min "
-        "and max. The paired peaks are shown in the zooms of Section 3.")
+        r"Distribution of the per-peak errors of x and $\dot{x}$ (crests and troughs) within each "
+        r"sea state, in physical units (absolute) and in \% of the mean reference peak of the sea "
+        r"state (relative). Per model and sea state: line = mean, band = $\pm$ std, whiskers = min "
+        r"and max. The paired peaks are shown in the zooms of Section~\ref{sec:ts}.", raw=True)
     doc.figure(_draw_case_stats(metric_results, models, colors),
                "Per-peak error statistics within each sea state, per model run (Table 1): thick "
                "line = mean, box = ± std, thin vertical line = min to max.", height_in=7.6)
@@ -948,7 +1126,7 @@ def _across_models(doc, metric_results, models, colors):
             row = [_tex(lbl)]
             for g in chunk:
                 df = pd.DataFrame(list(metric_results[g]["scalars"].values()))
-                row.append(_pm(*_mean_std(df[key])) if key in df else "---")
+                row.append(_pm(*_mean_std(df[key] * _pct(key))) if key in df else "---")
             rows.append(row)
         doc.table(["Metric"] + [_short_case(g).replace("_", "\n") for g in chunk], rows,
                   "Main metrics per sea state, mean ± std over the models. All metrics: "
@@ -959,8 +1137,9 @@ def _appendix_tables(doc, metric_results, groups, models):
     doc.section("All metrics per sea state")
     doc.paragraph(
         "Every scalar metric of each sea state (definitions in Appendix B), as in its "
-        "scalar_<sea state>.csv. The reference column holds the statistics of its power and PTO "
-        "force. Green: best model per row (not for the signal statistics).")
+        "scalar_<sea state>.csv (relative errors in % here, fractions in the CSV). The reference "
+        "column holds the statistics of its power and PTO force. Green: best model per row (not "
+        "for the signal statistics).")
     for group in metric_results:
         data = metric_results[group]
         sc = data["scalars"]
@@ -978,7 +1157,8 @@ def _appendix_tables(doc, metric_results, groups, models):
             if i is not None and len(runs) > 1:
                 hl.add((r, i + 2))
         doc.table(["Metric", "reference"] + [_run_header(models, c) for c in runs],
-                  [[_tt(k)] + [_num(v) for v in df.loc[k]] for k in df.index],
+                  [[_tt(k) + (r" [\%]" if _pct(k) != 1 else "")]
+                   + [_num(v * _pct(k)) for v in df.loc[k]] for k in df.index],
                   f"All scalar metrics of {group}.", hl, stretch=0.9)
 
 
@@ -1018,15 +1198,40 @@ def _appendix(doc):
     ]])
 
 
+def _inputs(doc, info):
+    """Appendix C: the input files of the runs, verbatim."""
+    run_dir = info.get("run_dir")
+    if run_dir is None:
+        return
+    run_dir = Path(run_dir)
+    files = [(f"Metric config ({info.get('config', '')})", run_dir / str(info.get("config", ""))),
+             ("Validation config", run_dir / f"{info.get('validated_case', '')}.json")]
+    files += [(f"Model {f.parent.name}", f) for f in sorted((run_dir / "models").glob("*/model.json"))]
+    files = [(t, f) for t, f in files if f.is_file()]
+    if not files:
+        return
+    doc.section("Inputs")
+    doc.paragraph("The input files of the runs, as copied in the validated case folder.")
+    for title, f in files:
+        txt = f.read_text(encoding="utf-8", errors="replace").replace("\t", "  ")
+        txt = txt.encode("ascii", errors="replace").decode()  # verbatim: ASCII only
+        doc.add(r"\paragraph{" + _tex(title) + "}")
+        doc.add(r"{\footnotesize")
+        doc.add(r"\begin{verbatim}")
+        doc.add(txt.rstrip())
+        doc.add(r"\end{verbatim}}")
+
+
 def _build(doc, metric_results, groups, info):
     models = _models_of(metric_results)
     cmap = plt.cm.tab10
     colors = {m: cmap(i % 10) for i, m in enumerate(models)}
     t_w, t_c = info.get("t_warmup", 0.0), info.get("t_causal", 0.0)
     _cover(doc, info, metric_results)
-    _setup(doc, info, metric_results, models)
+    _setup(doc, info, metric_results, models, colors)
     _summary(doc, metric_results, models)
-    _time_series(doc, metric_results, groups, colors, t_w, t_c)
+    _time_series(doc, metric_results, groups, models, colors, t_w, t_c)
+    _forces(doc, metric_results, groups, models, colors, t_w, t_c)
     _phase(doc, metric_results, groups, models, colors, t_w, t_c)
     _peaks(doc, metric_results, models, colors)
     _across_sea_states(doc, metric_results, models, colors)
@@ -1034,6 +1239,7 @@ def _build(doc, metric_results, groups, info):
     doc.add(r"\appendix")
     _appendix_tables(doc, metric_results, groups, models)
     _appendix(doc)
+    _inputs(doc, info)
 
 
 # %% COMPILE
@@ -1073,7 +1279,8 @@ def build_report(metric_results: dict, groups: dict, pdf_path: Path, info: dict)
     Write the LaTeX report (pdf_path.parent / "report": report.tex, figures/)
     and compile it to pdf_path. groups: the metric groups ({group:
     {"reference", "models"}}, as given to Metric.compute_all) for the time
-    series. info: validated_case, config, reference, t_warmup, t_causal.
+    series. info: validated_case, config, reference, t_warmup, t_causal,
+    run_dir (validated case folder, for the inputs appendix).
     """
     if not metric_results:
         log.warning("No metric results: no report")
