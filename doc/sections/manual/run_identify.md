@@ -21,11 +21,10 @@ When the output folder already exists, the script prompts:
 ```
 [1] erase and redo
 [2] stop, do nothing
-[3] load saved figures     — reopen existing .pkl plots interactively
-[4] save with date suffix  — run and save under <name>_YYYYMMDD (keeps existing folder)
+[3] save with date suffix  — run and save under <name>_YYYYMMDD (keeps existing folder)
 ```
 
-Option `[4]` is useful to keep previous identification results while running a new one with the same JSON input.
+Option `[3]` is useful to keep previous identification results while running a new one with the same JSON input.
 
 ### available schemes
 
@@ -123,8 +122,7 @@ out/identified_case/<name>/
     ├── data/
     │   └── *.csv             ← cost curves (force_grid: rmse_force [N], response_grid: objective), simulated time series at best parameter values, sea state grid
     └── plots/
-        ├── *.png
-        └── *.pkl             ← interactive figure snapshots
+        └── *.png
 ```
 
 #### identified model (model.json)
@@ -191,9 +189,9 @@ One entry per method in `results`.
 
 Contains the data used to generate the figures associated with the identification. A mix of matrix and time series in `.csv` format.
 
-#### plots (identification/plots/*.pkl *.png)
+#### plots (identification/plots/*.png)
 
-Contains the figures associated with the identification in `.png` and `.pkl` python loadable format.
+Contains the figures associated with the identification in `.png` format.
 
 ---
 
@@ -320,8 +318,7 @@ out/identified_case/<name>/
     │   ├── *.csv             ← simulated time series at best gains, (B, K) power grids, sea state grids
     │   └── wave/             ← synthetic waves: time series, components, parameters
     └── plots/
-        ├── *.png
-        └── *.pkl             ← interactive figure snapshots
+        └── *.png
 ```
 
 #### PI gains and metrics (result.json)
@@ -353,6 +350,6 @@ One entry per method in `results`. Metric values returned as `NaN` correspond to
 
 Contains the data used to generate the figures associated with the identification. A mix of matrix and time series in `.csv` format.
 
-#### plots (identification/plots/*.pkl *.png)
+#### plots (identification/plots/*.png)
 
-Contains the figures associated with the identification in `.png` and `.pkl` python loadable format.
+Contains the figures associated with the identification in `.png` format.

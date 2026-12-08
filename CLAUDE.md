@@ -7,7 +7,7 @@ guessing: start with `doc/sections/manual/pipeline_overview.md` (pipelines, fold
 ## Running code
 - Conda env `surrogate`. Run from this folder (repo root) as modules: `python -m script.run_<x> --case <name>.json`.
 - Scripts ask `input()` when the output folder exists: answer non-interactively with `echo 1 | ...` (1 = erase and redo).
-- `run_handle_data`, `run_validate`, `run_identify` and `run_metric` save and close their figures (no `plt.show()`, except the "load saved figures" rerun option); other scripts and `HydroSphere` still call `plt.show()`: set `MPLBACKEND=Agg` when running unattended.
+- `run_handle_data`, `run_validate`, `run_identify` and `run_metric` save their figures as PNG and close them (no `plt.show()`, no pickle); other scripts and `HydroSphere` still call `plt.show()`: set `MPLBACKEND=Agg` when running unattended.
 - No test suite or linter. Verification = rerun the matching documented test case (`doc/sections/test_/`) and compare with outputs from `main`.
 
 ## Rules

@@ -20,8 +20,7 @@ When metric results already exist in that folder, the script prompts:
 
 ```
 [1] erase and rerun (metrics + plots)
-[2] load existing plots
-[3] stop, do nothing
+[2] stop, do nothing
 ```
 
 ### what it does
@@ -58,7 +57,7 @@ A model reference is needed for synthetic waves (no CFD data) and for wave-only 
 
 ### Plots
 
-The standard plots are always made, with no switch; `variable` only adds plots. Every figure is saved to `plots/` (PNG, and a pickle to reopen it interactively) and closed: nothing is shown on screen. Rerun option `[2]` reopens the saved figures.
+The standard plots are always made, with no switch; `variable` only adds plots. Every figure is saved to `plots/` as PNG and closed: nothing is shown on screen. Rerun the script for an interactive figure.
 
 | Plot | Content |
 |---|---|
@@ -89,8 +88,7 @@ out/validated_case/<validated_case>/
 │   │   └── figures/fig_NN.pdf    ← vector figures of the report
 │   └── report.pdf                ← PDF report (compiled with pdflatex): summaries, figures, per-case pages, definitions
 └── plots/
-    ├── *.png
-    └── *.pkl             ← interactive figure snapshots
+    └── *.png
 ```
 
 See [Metric](metric.md) for the metric definitions and file contents.

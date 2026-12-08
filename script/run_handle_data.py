@@ -11,7 +11,6 @@ import matplotlib.pyplot as plt
 from source.config import DATA_DIR, INPUT_DIR, MODEL_DIR
 from source.classes.DataHandle import DataHandle
 from source.classes.Model import parse_n_wave_components
-from source.classes.Plotter import Plotter
 from source.function.fs_utils import rmtree_retry
 
 """
@@ -42,8 +41,8 @@ from source.function.fs_utils import rmtree_retry
 #   same w rows as the spectrum in wave.csv (energy band).
 # - [wg_positions.csv]: gauge number and x position (several gauges only);
 #   the other gauges are the eta_wg<i> columns of data.csv.
-# - [plots/]: plot images (.png) and pickles for active reload (.pkl), saved
-#   and closed (nothing shown; rerun option [3] reopens them). Standard plots
+# - [plots/]: plot images (.png), saved
+#   and closed (nothing shown). Standard plots
 #   always made (STANDARD_PLOTS), plus the time series listed in "variable".
 #
 # Dependencies:
@@ -253,20 +252,6 @@ def make_plots(data: list, plots_dir: Path, variable: list):
             plt.close("all")
 
 
-def reopen_saved_figures(plots_dir: Path):
-    """Load and display every figure previously pickled into plots_dir."""
-    pkl_files = sorted(plots_dir.glob("*.pkl")) if plots_dir.is_dir() else []
-    if not pkl_files:
-        log.warning("No saved figures (.pkl) found in %s", plots_dir)
-        return
-
-    for pkl_path in pkl_files:
-        log.info("Reopening %s", pkl_path.name)
-        Plotter.load_figure(pkl_path)
-
-    plt.show()
-
-
 # %% MAIN
 
 
@@ -318,8 +303,7 @@ def main():
             f"Output folder '{run_dir}' already exists. Choose an option:\n"
             "  [1] erase and redo all (reprocess + replot)\n"
             "  [2] stop, do nothing\n"
-            "  [3] load saved figures\n"
-            "  [4] remake figures only (reuse existing processed data)\n"
+            "  [3] remake figures only (reuse existing processed data)\n"
             "> "
         ).strip()
         log.info("User option: %s", answer)
@@ -341,9 +325,6 @@ def main():
                 len(config.cases),
             )
         elif answer == "3":
-            reopen_saved_figures(plots_dir)
-            return
-        elif answer == "4":
             do_process = False
         else:
             log.info("Stopped, nothing changed.")

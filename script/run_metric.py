@@ -14,7 +14,6 @@ from source.classes.DataHandle import DataHandle
 from source.classes.Metric import Metric
 from source.classes.MetricReport import build_report
 from source.classes.Model import Model
-from source.classes.Plotter import Plotter
 from source.classes.SimRun import SimRun
 from source.function.fs_utils import rmtree_retry
 from source.function.name_utils import check_unique, legacy_safe_name, safe_name
@@ -56,8 +55,8 @@ from source.function.sea_state_utils import waveJ
 # - [metric.log]: this script's log (appended).
 # - [metric/]: scalar_*, cross_corr_*, inst_phase_*, peaks_*, spectrum_*,
 #   model_stats and case_stats CSVs, and report.pdf (MetricReport).
-# - [plots/]: plot images (.png) and pickles for active reload (.pkl), saved
-#   and closed (nothing shown; rerun option [2] reopens them).
+# - [plots/]: plot images (.png), saved
+#   and closed (nothing shown; rerun the script for interactive figures).
 #
 # Dependencies:
 # - [Metric.py], [SimRun.py], [DataHandle.py], [Plotter.py]: Classes
@@ -299,19 +298,6 @@ def parse_args():
     return p.parse_args()
 
 
-def reopen_saved_figures(plots_dir: Path) -> list:
-    """Reload all saved figure PKLs. Caller is responsible for plt.show()."""
-    pkls = sorted(plots_dir.glob("*.pkl")) if plots_dir.is_dir() else []
-    if not pkls:
-        log.warning("No saved figures found in %s", plots_dir)
-        return []
-    figs = []
-    for p in pkls:
-        log.info("Reopening %s", p.name)
-        figs.append(Plotter.load_figure(p))
-    return figs
-
-
 def load_existing_simruns(
     data_dir: Path, run_dir: Path, config: ValidatedCase, runs: list
 ) -> dict:
@@ -493,8 +479,7 @@ def main():
         answer = input(
             f"Metric output already exists in '{run_dir}'. Choose an option:\n"
             "  [1] erase and rerun (metrics + plots)\n"
-            "  [2] load existing plots\n"
-            "  [3] stop, do nothing\n"
+            "  [2] stop, do nothing\n"
             "> "
         ).strip()
         log.info("User option: %s", answer)
@@ -502,11 +487,6 @@ def main():
             if not (rmtree_retry(metric_dir) and rmtree_retry(plots_dir)):
                 return
         elif answer == "2":
-            figs = reopen_saved_figures(plots_dir)
-            if figs:
-                plt.show()
-            return
-        elif answer == "3":
             log.info("Stopped, nothing changed.")
             return
         else:
@@ -551,7 +531,7 @@ def main():
     )
     Metric.save(metric_results, metric_dir)
 
-    # plots: saved and closed (rerun option [2] reopens them)
+    # plots: saved as PNG and closed
     log.info("Generating plots (variable: %s)", config.variable or "none")
     run_plots(groups, plots_dir, config.variable, metric_results, ref_label)
 

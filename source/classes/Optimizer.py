@@ -182,7 +182,7 @@ class Optimizer:
         if self.hydro_sphere is not None and hasattr(self._mod, "plot_bode_with_hs"):
             dispatch["bode"] = self._mod.plot_bode_with_hs(self.hydro_sphere)
         # every plot of the scheme, saved by its function, then closed (nothing
-        # shown; the rerun option "load saved figures" reopens them)
+        # shown)
         for plot_name, fn in dispatch.items():
             log.info("  plot: %s", plot_name)
             try:

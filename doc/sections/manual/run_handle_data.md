@@ -21,11 +21,10 @@ When the output folder already exists, the script prompts:
 ```
 [1] erase and redo all     — reprocess + replot from scratch
 [2] stop, do nothing
-[3] load saved figures     — reopen existing .pkl plots interactively
-[4] remake figures only    — reuse processed CSVs, regenerate plots
+[3] remake figures only    — reuse processed CSVs, regenerate plots
 ```
 
-Option `[4]` is useful when tuning plot parameters without reprocessing data. Figures are saved and closed, never shown during a run: option `[3]` reopens them.
+Option `[3]` is useful when tuning plot parameters without reprocessing data. Figures are saved as PNG and closed, never shown during a run.
 
 ### what it does
 
@@ -104,7 +103,7 @@ Example: `Hs2p23_Te6p58_d120000_k-430000_example`. The processed CSV files are n
 
 #### Plots
 
-The standard plots are always made for every case, with no switch; `variable` only adds plots. Every figure is saved to `plots/` (PNG, and a pickle to reopen it interactively) and closed.
+The standard plots are always made for every case, with no switch; `variable` only adds plots. Every figure is saved to `plots/` as PNG and closed.
 
 | Plot | Content |
 |---|---|
@@ -134,13 +133,13 @@ data/handled/<name>/
 │   ├── <case>_wave_recon.csv       ← wave components A, w, k, phi
 │   └── <case>_wg_positions.csv     ← gauge positions (several gauges only)
 └── plots/
-    ├── spectrum.png / .pkl
-    ├── <label>_eta_rec.png / .pkl
-    ├── <label>_power.png / .pkl
-    ├── <label>_dynamics.png / .pkl
-    ├── <label>_hydro.png / .pkl
-    ├── <label>_force_check.png / .pkl
-    └── <label>_<variable>.png / .pkl
+    ├── spectrum.png
+    ├── <label>_eta_rec.png
+    ├── <label>_power.png
+    ├── <label>_dynamics.png
+    ├── <label>_hydro.png
+    ├── <label>_force_check.png
+    └── <label>_<variable>.png
 ```
 
 ### time series (data/_data.csv)
@@ -218,9 +217,9 @@ The spectrum rows are cut to the frequency band of the decomposition, so the row
 | `k` | rad/m | Wave number (dispersion relation at the case water depth) |
 | `phi` | rad | Phase, with \(\eta(x, t) = \sum A \cos(\omega t - k x + \varphi)\), absolute time |
 
-### plots (plots/*.pkl *.png)
+### plots (plots/*.png)
 
-Contains the figures in `.png` and `.pkl` python loadable format.
+Contains the figures in `.png` format.
 
 
 

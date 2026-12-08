@@ -27,20 +27,17 @@ log = logging.getLogger(__name__)
 class Plotter:
     @staticmethod
     def _save(fig, save_path, name, suffix):
-        """Save a PNG (for quick viewing) and a pickle (to reopen interactively
-        later). No save_path: nothing saved (figure only built, e.g. for a report)."""
+        """Save a PNG. No save_path: nothing saved (figure only built, e.g.
+        for a report). No pickle: rerun the script to get an interactive figure."""
         if save_path is None:
             return
         png_path = save_pathing(save_path, name, suffix, ".png")
         fig.savefig(png_path, dpi=300)
 
-        pkl_path = save_pathing(save_path, name, suffix, ".pkl")
-        with open(pkl_path, "wb") as f:
-            pickle.dump(fig, f)
-
     @staticmethod
     def load_figure(pkl_path):
-        """Reload a figure previously saved via _save, ready to plt.show() again."""
+        """Reload a pickled figure (older outputs; _save no longer writes them),
+        ready to plt.show() again."""
         with open(pkl_path, "rb") as f:
             fig = pickle.load(f)
         return fig

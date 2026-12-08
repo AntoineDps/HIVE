@@ -67,13 +67,6 @@ code/                      ← repo root
 
 ## Output
 
-The outputs are data (`.csv`), metrics (`.csv`), results (`.json`) and plots (`.png` and `.pkl`). Every plot is saved as both `.png` (for quick viewing) and `.pkl` (interactive Matplotlib figure), then closed: the scripts show no figure during a run. Each script always makes its standard plots, with no plot switch; `run_handle_data` and `run_metric` take a `variable` list for extra time series plots. Reload a `.pkl` interactively with the "load saved figures" option at the rerun prompt, or directly:
-
-```python
-import pickle, matplotlib.pyplot as plt
-
-fig = pickle.load(open("plots/spectrum.pkl", "rb"))
-plt.show()
-```
+The outputs are data (`.csv`), metrics (`.csv`), results (`.json`), plots (`.png`) and, for `run_metric`, a PDF report. Every plot is saved as `.png`, then closed: the scripts show no figure during a run. Figures are no longer pickled (`.pkl`, about 85 % of the plot folder size): rerun the script (about 20 s for `run_metric`) to rebuild a figure interactively. Each script always makes its standard plots, with no plot switch; `run_handle_data` and `run_metric` take a `variable` list for extra time series plots.
 
 Every script also writes a copy of its input config and a `run.log` (`metric.log` for `run_metric`) next to its outputs.

@@ -6,12 +6,10 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 
 from source.config import INPUT_DIR, MODEL_DIR, OUT_DIR
 from source.classes.DDFeed import DDFeed
 from source.classes.Optimizer import Optimizer
-from source.classes.Plotter import Plotter
 from source.classes.Model import Model
 from source.function.fs_utils import rmtree_retry
 import source.classes.Viscous_drag as _viscous_drag
@@ -188,8 +186,7 @@ def main():
             f"Output folder '{out_dir.name}' already exists.\n"
             "  [1] erase and redo\n"
             "  [2] stop\n"
-            "  [3] load saved figures\n"
-            "  [4] run and save with date suffix  (keeps existing folder)\n"
+            "  [3] run and save with date suffix  (keeps existing folder)\n"
             "> "
         ).strip()
         log.info("User option: %s", answer)
@@ -215,11 +212,6 @@ def main():
             log.info("Stopped.")
             return
         elif answer == "3":
-            for p in sorted(plots_dir.glob("*.pkl")):
-                Plotter.load_figure(p)
-            plt.show()
-            return
-        elif answer == "4":
             output_name = f"{output_name}_{date.today().strftime('%Y%m%d')}"
             out_dir = OUT_DIR / "identified_case" / output_name
             id_dir = out_dir / "identification"
