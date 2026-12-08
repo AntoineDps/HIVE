@@ -35,8 +35,9 @@ from source.function.fs_utils import rmtree_retry
 #                    5 Peak errors      statistics within each sea state
 #                    6 Across sea states (2+ cases) statistics, Te x Hs maps
 #                    7 Across models    spread of each sea state over models
-#                    Appendix A          metric definitions
-#                    Appendix B          all scalar metrics per sea state
+#                    Appendix A          all scalar metrics per sea state
+#                    Appendix B          metric definitions
+#                  Sections follow on (no page break), except after the cover.
 #                  Without pdflatex (MiKTeX / TeX Live) only the .tex and the
 #                  figures are written, with a warning.
 #                  Fonts: STIX in the figures, STIX Two in the text.
@@ -64,8 +65,10 @@ SHORT_TABLE = 25  # tables up to this many rows float, longer ones split over pa
 # summary metrics: (key, label, better). better: "low" (smallest is best),
 # "abs" (closest to 0), "high" (largest)
 SUMMARY_METRICS = [
-    ("nrmse_true_x", "NRMSE x", "low"),
-    ("nrmse_true_xdot", f"NRMSE {XD}", "low"),
+    ("nrmse_true_x", "NRMSE x (÷ RMS ref)", "low"),
+    ("nrmse_range_x", "NRMSE x (÷ range ref)", "low"),
+    ("nrmse_true_xdot", f"NRMSE {XD} (÷ RMS ref)", "low"),
+    ("nrmse_range_xdot", f"NRMSE {XD} (÷ range ref)", "low"),
     ("rmse_x", "RMSE x [m]", "low"),
     ("offset_x", "offset x [m]", "abs"),
     ("peak_crest_rel_error_mean_x", "crest x, relative error", "abs"),
@@ -78,8 +81,8 @@ SUMMARY_METRICS = [
 
 # Te x Hs maps (2+ cases)
 GRID_METRICS = [
-    ("nrmse_true_x", "NRMSE x"),
-    ("nrmse_true_xdot", f"NRMSE {XD}"),
+    ("nrmse_true_x", "NRMSE x (÷ RMS ref)"),
+    ("nrmse_true_xdot", f"NRMSE {XD} (÷ RMS ref)"),
     ("rel_error_mean_Pabs", "mean power, relative error"),
 ]
 
@@ -160,6 +163,7 @@ PREAMBLE = r"""\documentclass[10pt,a4paper]{article}
 \DeclareUnicodeCharacter{2212}{\ensuremath{-}}
 \DeclareUnicodeCharacter{00B1}{\ensuremath{\pm}}
 \DeclareUnicodeCharacter{00D7}{\ensuremath{\times}}
+\DeclareUnicodeCharacter{00F7}{\ensuremath{\div}}
 \DeclareUnicodeCharacter{221A}{\ensuremath{\surd}}
 \DeclareUnicodeCharacter{03C6}{\ensuremath{\varphi}}
 \DeclareUnicodeCharacter{03C9}{\ensuremath{\omega}}
@@ -313,7 +317,7 @@ class _Tex:
     def add(self, s: str):
         self.lines.append(s)
 
-    def section(self, title: str, level: int = 1, clear: bool = True):
+    def section(self, title: str, level: int = 1, clear: bool = False):
         if clear:
             self.add(r"\clearpage")
         elif level == 2:
@@ -555,7 +559,7 @@ def _draw_across(metric_results, models, colors):
                 ax.scatter(np.full(vals.size, j) + 0.18, vals, s=8, color="0.5", zorder=3)
                 mean, std = vals.mean(), vals.std(ddof=1) if vals.size > 1 else 0.0
                 ax.errorbar(j, mean, yerr=std, fmt="o", color=colors[m], ms=5, capsize=3, zorder=4)
-            if key not in ("corr_peak_x", "time_ratio", "nrmse_true_x", "nrmse_true_xdot", "rmse_x"):
+            if not key.startswith(("corr_peak", "time_ratio", "nrmse", "rmse")):
                 ax.axhline(0, color="k", lw=0.6)
             ax.set_xticks(range(len(models)))
             ax.set_xticklabels([str(j + 1) for j in range(len(models))], fontsize=7)
@@ -590,7 +594,7 @@ def _draw_across_models(metric_results, models, colors):
                     std = np.std(vals, ddof=1) if len(vals) > 1 else 0.0
                     ax.errorbar(j - 0.15, np.mean(vals), yerr=std, fmt="o", color="k",
                                 ms=4, capsize=3, zorder=4)
-            if key not in ("corr_peak_x", "time_ratio", "nrmse_true_x", "nrmse_true_xdot", "rmse_x"):
+            if not key.startswith(("corr_peak", "time_ratio", "nrmse", "rmse")):
                 ax.axhline(0, color="k", lw=0.6)
             ax.set_xticks(range(len(groups)))
             ax.set_xticklabels([_short_case(g).replace("_", "\n") for g in groups], fontsize=6)
@@ -726,6 +730,7 @@ def _cover(doc, info, metric_results):
     doc.add(r"\end{tabular}")
     doc.add(r"\vspace{1em}\hrule\vspace{1em}")
     doc.add(r"\tableofcontents")
+    doc.add(r"\clearpage")
 
 
 def _setup(doc, info, metric_results, models):
@@ -738,7 +743,7 @@ def _setup(doc, info, metric_results, models):
         f"{info.get('t_warmup', 0):.1f} s of warm-up are cut at the start and "
         f"{info.get('t_causal', 0):.1f} s at the end (causal margin of the models). "
         f"Metrics are computed on the displacement x and velocity {XD} of the body, plus the mean "
-        "absorbed power and the solver speed. Their definitions are in Appendix A; every value "
+        "absorbed power and the solver speed. Their definitions are in Appendix B; every value "
         "of this report is also in the CSV files of the metric folder."
     )
     doc.table(
@@ -782,7 +787,7 @@ def _summary(doc, metric_results, models):
     doc.table(["Metric"] + [_run_header(models, m) for m in models], rows,
               f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE / "
               "RMSE, closest to 0 for signed errors, largest correlation and time ratio). All "
-              "metrics: model_stats.csv, and Appendix B per sea state.", hl)
+              "metrics: model_stats.csv, and Appendix A per sea state.", hl)
 
 
 def _case_text(group, data) -> str:
@@ -817,7 +822,7 @@ def _time_series(doc, metric_results, groups, colors, t_w, t_c):
         data = metric_results[group]
         n = len(doc.lines)
         try:
-            doc.section(f"Sea state {_short_case(group)}", level=2, clear=False)
+            doc.section(f"Sea state {_short_case(group)}", level=2)
             doc.paragraph(_case_text(group, data), raw=True)
             doc.figure(_draw_series(groups[group], data, colors, t_w, t_c),
                        f"{_short_case(group)}: displacement x and velocity {XD}, valid window and "
@@ -853,7 +858,7 @@ def _phase(doc, metric_results, groups, models, colors, t_w, t_c):
         runs = [m for m in models if m in sc]
         n = len(doc.lines)
         try:
-            doc.section(f"Sea state {_short_case(group)}", level=2, clear=False)
+            doc.section(f"Sea state {_short_case(group)}", level=2)
             rows, hl = [], set()
             for var, name in (("x", "x"), ("xdot", XD)):
                 for pattern, lbl in PHASE_ROWS:
@@ -901,7 +906,7 @@ def _across_sea_states(doc, metric_results, models, colors):
         "How each model performs over the sea states. Grey dots: the value of each sea state; "
         "colored marker and bar: mean ± std over the sea states (the values of Table 3).")
     doc.figure(_draw_across(metric_results, models, colors),
-               "Main metrics over the sea states, per model run (Table 1).", height_in=7.6)
+               "Main metrics over the sea states, per model run (Table 1).", height_in=8.6)
     if sum(1 for d in metric_results.values() if d.get("wave_params")) >= 2:
         doc.paragraph("The same metrics placed on the Te × Hs plane of the sea states.")
         doc.figure(_draw_maps(metric_results, models),
@@ -915,7 +920,7 @@ def _across_models(doc, metric_results, models, colors):
         "How hard each sea state is for all the models: per sea state, the value of each model "
         "(colored dots) and the mean ± std over the models (black).")
     doc.figure(_draw_across_models(metric_results, models, colors),
-               "Main metrics per sea state, over the model runs (Table 1).", height_in=7.6)
+               "Main metrics per sea state, over the model runs (Table 1).", height_in=8.6)
     cases = list(metric_results)
     for k0 in range(0, len(cases), 5):  # at most 5 sea states per table
         chunk = cases[k0:k0 + 5]
@@ -934,18 +939,16 @@ def _across_models(doc, metric_results, models, colors):
 def _appendix_tables(doc, metric_results, groups, models):
     doc.section("All metrics per sea state")
     doc.paragraph(
-        "Every scalar metric of each sea state (definitions in Appendix A), as in its "
+        "Every scalar metric of each sea state (definitions in Appendix B), as in its "
         "scalar_<sea state>.csv. The reference column holds the statistics of its power and PTO "
         "force. Green: best model per row (not for the signal statistics).")
-    first = True
     for group in metric_results:
         data = metric_results[group]
         sc = data["scalars"]
         if not sc:
             continue
         runs = [m for m in models if m in sc]
-        doc.section(f"Sea state {_short_case(group)}", level=2, clear=not first)
-        first = False
+        doc.section(f"Sea state {_short_case(group)}", level=2)
         df = pd.DataFrame({"reference": data.get("ref_scalars", {}), **sc})  # rows = metrics
         df = df[["reference"] + runs]
         hl = set()
@@ -961,9 +964,7 @@ def _appendix_tables(doc, metric_results, groups, models):
 
 
 def _appendix(doc):
-    doc.add(r"\clearpage")
-    doc.add(r"\appendix")
-    doc.section("Metrics", clear=False)
+    doc.section("Metrics")
     doc.paragraph(
         r"\{tag\}: \texttt{x} (displacement, m) or \texttt{xdot} (velocity, m/s). \{side\}: "
         r"\texttt{crest} or \texttt{trough}. \{stat\}: \texttt{mean}, \texttt{std}, \texttt{min}, "
@@ -971,7 +972,7 @@ def _appendix(doc):
         r"the errors on the coarser of the model and reference time grids. Std within a sea state: "
         r"population std; across sea states or models: sample std.", raw=True)
 
-    doc.section("Per model and sea state (scalar_<sea state>.csv, 58 per model)", level=2, clear=False)
+    doc.section("Per model and sea state (scalar_<sea state>.csv, 58 per model)", level=2)
     for title, count, items in CATALOGUE_MODEL:
         doc.add(r"\paragraph{" + _tex(title) + " (" + count + ")}")
         doc.add(r"\begin{description}[style=nextline,leftmargin=1.5em,itemsep=2pt,"
@@ -980,15 +981,15 @@ def _appendix(doc):
         doc.add(r"\end{description}")
     doc.paragraph(r"\emph{The row `reference' of the CSV holds the \texttt{Pabs\_\{stat\}} and "
                   r"\texttt{fpto\_\{stat\}} of the reference, for comparison.}", raw=True)
-    doc.section("Per model across sea states (model_stats.csv)", level=2, clear=False)
+    doc.section("Per model across sea states (model_stats.csv)", level=2)
     doc.paragraph(r"For every metric above: \texttt{\{metric\}\_mean} and \texttt{\{metric\}\_std} "
                   r"over the sea states (116 columns). Rows: the models, and the reference (its "
                   r"power and force statistics).", raw=True)
-    doc.section("Per sea state across models (case_stats.csv)", level=2, clear=False)
+    doc.section("Per sea state across models (case_stats.csv)", level=2)
     doc.paragraph(r"For every metric above: \texttt{\{metric\}\_mean} and \texttt{\{metric\}\_std} "
                   r"over the models of the sea state: how hard each sea state is for all models. "
                   r"Rows: the sea states.", raw=True)
-    doc.section("Other outputs per sea state", level=2, clear=False)
+    doc.section("Other outputs per sea state", level=2)
     doc.items([_tt(k) + ": " + _tex(v) for k, v in [
         ("cross_corr_<sea state>.csv", "normalised cross-correlation vs lag, with the reference autocorrelation"),
         ("inst_phase_<sea state>.csv", "instantaneous phase difference vs time"),
@@ -1011,8 +1012,9 @@ def _build(doc, metric_results, groups, info):
     _peaks(doc, metric_results, models, colors)
     _across_sea_states(doc, metric_results, models, colors)
     _across_models(doc, metric_results, models, colors)
-    _appendix(doc)
+    doc.add(r"\appendix")
     _appendix_tables(doc, metric_results, groups, models)
+    _appendix(doc)
 
 
 # %% COMPILE
