@@ -18,7 +18,7 @@ Saved per case to `metric/scalar_<group>.csv`: one row per model, plus a first r
 |---|---|---|---|---|
 | Fit | `rmse_{tag}` | \(\sqrt{\overline{(y_{sim} - y_{ref})^2}}\) | signal unit | 2 |
 | | `nrmse_true_{tag}` | `RMSE / RMS(y_ref)` | — | 2 |
-| | `nrmse_range_{tag}` | `RMSE / (max − min)(y_ref)` | — | 2 |
+| | `nrmse_rge_{tag}` | `RMSE / (max − min)(y_ref)` | — | 2 |
 | Offset | `offset_{tag}` | `mean(y_sim − y_ref)`: signed bias | signal unit | 2 |
 | Peaks, absolute | `peak_{side}_error_{stat}_{tag}` | statistics of the per-peak errors \(e_i = p_{sim,i} - p_{ref,i}\) | signal unit | 4 × 2 × 2 = 16 |
 | Peaks, relative | `peak_{side}_rel_error_{stat}_{tag}` | the absolute statistic divided by the mean reference peak \(\overline{p_{ref}}\) of the case | — | 16 |
@@ -97,14 +97,14 @@ One report per `run_metric` run, built from the same results as the CSVs (`sourc
 - **3 Time series**, one subsection per sea state: x and ẋ over the valid window and a zoom with the paired peaks (reference cycles shaded); Welch spectra of x and ẋ.
 - **4 Phase and lag**, one subsection per sea state: table of the phase metrics (cross-correlation lag and peak, Hilbert circular mean and std, x and ẋ); cross-correlation curves; Hilbert phase roses with their circular mean.
 - **5 Peak errors**: statistics of the per-peak errors within each sea state, absolute and relative.
-- **6 Across sea states**: main metrics over the sea states per model; Te × Hs maps of NRMSE x, ẋ and the mean power error. With one sea state, a one-line note.
+- **6 Across sea states**: main metrics over the sea states per model; Te × Hs maps of NRMSE_true x, the mean power error, the Hilbert phase of x and the relative crest error of x (signed metrics on a scale centred on 0). With one sea state, a one-line note.
 - **7 Across models**: per sea state, the main metrics of each model and their mean ± std over the models (figure and table, as `case_stats.csv`).
 - **Appendix A**: the table of all scalar metrics per sea state, with the reference column (power and force statistics).
 - **Appendix B**: every metric, grouped as in the table above, with the aggregated files and the other outputs.
 
 Sections follow on without page breaks (only the title page stands alone). Tables up to 25 rows are floats; longer ones continue over pages.
 
-Main metrics: NRMSE x and ẋ, both normalisations (÷ RMS and ÷ range of the reference), RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio.
+Main metrics: NRMSE_true and NRMSE_rge (÷ RMS and ÷ range of the reference) of x and ẋ, RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio.
 
 ---
 
@@ -140,7 +140,7 @@ Welch power spectral density of x and ẋ for the reference and each model, on t
 
 ## Notes
 
-**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x and ẋ here. NRMSE does not explode on small values: it divides one record-wide error by one record-wide scale.
+**`nrmse_rge` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x and ẋ here. NRMSE does not explode on small values: it divides one record-wide error by one record-wide scale.
 
 **`time_ratio`**: values > 1 mean the solver runs faster than real time. Read from the `time_ratio` column written by `run_validate`.
 

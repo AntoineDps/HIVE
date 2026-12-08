@@ -65,10 +65,10 @@ SHORT_TABLE = 25  # tables up to this many rows float, longer ones split over pa
 # summary metrics: (key, label, better). better: "low" (smallest is best),
 # "abs" (closest to 0), "high" (largest)
 SUMMARY_METRICS = [
-    ("nrmse_true_x", "NRMSE x (÷ RMS ref)", "low"),
-    ("nrmse_range_x", "NRMSE x (÷ range ref)", "low"),
-    ("nrmse_true_xdot", f"NRMSE {XD} (÷ RMS ref)", "low"),
-    ("nrmse_range_xdot", f"NRMSE {XD} (÷ range ref)", "low"),
+    ("nrmse_true_x", "NRMSE_true x", "low"),
+    ("nrmse_rge_x", "NRMSE_rge x", "low"),
+    ("nrmse_true_xdot", f"NRMSE_true {XD}", "low"),
+    ("nrmse_rge_xdot", f"NRMSE_rge {XD}", "low"),
     ("rmse_x", "RMSE x [m]", "low"),
     ("offset_x", "offset x [m]", "abs"),
     ("peak_crest_rel_error_mean_x", "crest x, relative error", "abs"),
@@ -79,11 +79,13 @@ SUMMARY_METRICS = [
     ("time_ratio", "time ratio", "high"),
 ]
 
-# Te x Hs maps (2+ cases)
+# Te x Hs maps (2+ cases): (key, label, signed). Signed metrics: diverging
+# color scale centred on 0
 GRID_METRICS = [
-    ("nrmse_true_x", "NRMSE x (÷ RMS ref)"),
-    ("nrmse_true_xdot", f"NRMSE {XD} (÷ RMS ref)"),
-    ("rel_error_mean_Pabs", "mean power, relative error"),
+    ("nrmse_true_x", "NRMSE_true x", False),
+    ("rel_error_mean_Pabs", "mean power, rel. error", True),
+    ("phase_mean_deg_x", "phase x [deg]", True),
+    ("peak_crest_rel_error_mean_x", "crest x, rel. error", True),
 ]
 
 ZOOM_PERIODS = 6  # zoom window of the per-case x figure [reference periods]
@@ -94,8 +96,10 @@ CATALOGUE_MODEL = [
     ("Fit", "6", [
         ("rmse_{tag}", r"$\sqrt{\overline{(y_\mathrm{sim}-y_\mathrm{ref})^2}}$, in the signal unit "
                        r"(m, m/s)."),
-        ("nrmse_true_{tag}", r"RMSE / RMS$(y_\mathrm{ref})$: the error relative to the size of the signal."),
-        ("nrmse_range_{tag}", r"RMSE / $(\max y_\mathrm{ref} - \min y_\mathrm{ref})$."),
+        ("nrmse_true_{tag}", r"NRMSE\_true = RMSE / RMS$(y_\mathrm{ref})$: the error relative to the size "
+                             r"of the signal."),
+        ("nrmse_rge_{tag}", r"NRMSE\_rge = RMSE / $(\max y_\mathrm{ref} - \min y_\mathrm{ref})$, "
+                            r"normalised by the range."),
     ]),
     ("Offset", "2", [
         ("offset_{tag}", r"$\overline{y_\mathrm{sim}-y_\mathrm{ref}}$: bias of the model, in the signal unit."),
@@ -547,7 +551,13 @@ def _draw_across(metric_results, models, colors):
     """Summary metrics over the cases: case values (dots), mean ± std per model."""
     def draw(fig, rect):
         n = len(SUMMARY_METRICS)
-        gs = _grid(fig, rect, (n + 1) // 2, 2, left_in=0.55, bottom_in=0.45, hspace=0.6, wspace=0.35)
+        gs = _grid(fig, rect, (n + 1) // 2, 2, left_in=0.55, bottom_in=0.45, top_in=0.45,
+                   hspace=0.6, wspace=0.35)
+        handles = ([Line2D([], [], color="0.5", marker="o", ls="", ms=3)]
+                   + [Line2D([], [], color=colors[m], marker="o", ls="", ms=4) for m in models])
+        fig.legend(handles, ["sea states"] + [_run_tag(models, m) for m in models],
+                   fontsize=6.5, ncol=min(len(models) + 1, 5), loc="upper center",
+                   bbox_to_anchor=(rect[0] + rect[2] / 2, rect[1] + rect[3]), frameon=False)
         for i, (key, lbl, _) in enumerate(SUMMARY_METRICS):
             ax = fig.add_subplot(gs[i // 2, i % 2])
             for j, m in enumerate(models):
@@ -665,19 +675,26 @@ def _draw_maps(metric_results, models):
     Hs = np.array([p[1] for p in pts])
 
     def draw(fig, rect):
-        gs = _grid(fig, rect, len(GRID_METRICS), len(models), left_in=0.5, bottom_in=0.45,
-                   hspace=0.55, wspace=0.15)
-        for r, (key, lbl) in enumerate(GRID_METRICS):
+        nm = len(models)
+        gs = _grid(fig, rect, len(GRID_METRICS), nm + 1, left_in=0.5, bottom_in=0.45,
+                   right_in=0.55, hspace=0.55, wspace=0.15,
+                   width_ratios=[1] * nm + [0.06 * max(nm, 2)])
+        for r, (key, lbl, signed) in enumerate(GRID_METRICS):
             vals = np.array([[metric_results[g]["scalars"].get(m, {}).get(key, np.nan)
                               for (_, _, g) in pts] for m in models], dtype=float)
             fin = vals[np.isfinite(vals)]
-            vmin, vmax = (fin.min(), fin.max()) if fin.size else (0, 1)
+            if signed:  # centred on 0
+                vmax = np.abs(fin).max() if fin.size and np.abs(fin).max() > 0 else 1.0
+                vmin, cmap = -vmax, "RdBu_r"
+            else:
+                vmin, vmax = (fin.min(), fin.max()) if fin.size else (0, 1)
+                cmap = "viridis"
             if vmin == vmax:
                 vmin, vmax = vmin - 0.5, vmax + 0.5
             sc = None
             for c, m in enumerate(models):
                 ax = fig.add_subplot(gs[r, c])
-                sc = ax.scatter(Te, Hs, c=vals[c], cmap="viridis", vmin=vmin, vmax=vmax,
+                sc = ax.scatter(Te, Hs, c=vals[c], cmap=cmap, vmin=vmin, vmax=vmax,
                                 s=45, edgecolors="k", linewidths=0.4)
                 _small(ax, _run_tag(models, m) if r == 0 else None)
                 ax.tick_params(labelsize=6)
@@ -687,9 +704,9 @@ def _draw_maps(metric_results, models):
                     ax.set_yticklabels([])
                 if r == len(GRID_METRICS) - 1:
                     ax.set_xlabel("Te [s]", fontsize=7)
-                if c == len(models) - 1 and sc is not None:
-                    cb = fig.colorbar(sc, ax=ax, fraction=0.08, pad=0.04)
-                    cb.ax.tick_params(labelsize=6)
+            if sc is not None:
+                cb = fig.colorbar(sc, cax=fig.add_subplot(gs[r, nm]))
+                cb.ax.tick_params(labelsize=6)
     return draw
 
 
@@ -785,7 +802,7 @@ def _summary(doc, metric_results, models):
         if i is not None and len(models) > 1:
             hl.add((r, i + 1))
     doc.table(["Metric"] + [_run_header(models, m) for m in models], rows,
-              f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE / "
+              f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE_true / NRMSE_rge / "
               "RMSE, closest to 0 for signed errors, largest correlation and time ratio). All "
               "metrics: model_stats.csv, and Appendix A per sea state.", hl)
 
@@ -799,7 +816,7 @@ def _case_text(group, data) -> str:
            + _num(wp.get("Te")) + " s. ")
     i = _best_index([sc[m].get("nrmse_true_x", np.nan) for m in models], "low")
     if i is not None:
-        txt += (_tex(f"Best displacement fit: {models[i]} (NRMSE x ")
+        txt += (_tex(f"Best displacement fit: {models[i]} (NRMSE_true x ")
                 + _num(sc[models[i]]["nrmse_true_x"]) + "). ")
     pw = [sc[m].get("rel_error_mean_Pabs", np.nan) for m in models]
     if np.isfinite(pw).any():
@@ -894,7 +911,8 @@ def _peaks(doc, metric_results, models, colors):
         "state (relative). Per model and sea state: line = mean, band = ± std, whiskers = min "
         "and max. The paired peaks are shown in the zooms of Section 3.")
     doc.figure(_draw_case_stats(metric_results, models, colors),
-               "Per-peak error statistics within each sea state, per model run (Table 1).", height_in=7.6)
+               "Per-peak error statistics within each sea state, per model run (Table 1): thick "
+               "line = mean, box = ± std, thin vertical line = min to max.", height_in=7.6)
 
 
 def _across_sea_states(doc, metric_results, models, colors):
@@ -910,7 +928,8 @@ def _across_sea_states(doc, metric_results, models, colors):
     if sum(1 for d in metric_results.values() if d.get("wave_params")) >= 2:
         doc.paragraph("The same metrics placed on the Te × Hs plane of the sea states.")
         doc.figure(_draw_maps(metric_results, models),
-                   "Te × Hs maps: one row per metric (one color scale per row), one column per model.",
+                   "Te × Hs maps: one row per metric (one color scale per row, centred on 0 for "
+                   "signed errors), one column per model run.",
                    height_in=1.0 + 1.9 * len(GRID_METRICS))
 
 

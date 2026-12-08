@@ -23,7 +23,7 @@ from source.classes.Plotter import Plotter
 #
 # Scalar metrics (per case: scalar_{group}.csv, rows = reference + models,
 # cols = metrics), signals x and xdot unless stated:
-#   rmse / nrmse_range / nrmse_true
+#   rmse / nrmse_rge / nrmse_true
 #   offset: mean of the point error y_sim - y_ref
 #   peak_{side}_error_{mean|std|min|max}: per-peak error e_i = p_sim,i - p_ref,i
 #   peak_{side}_rel_error_{mean|std|min|max}: the same divided by the mean
@@ -279,7 +279,7 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     # RMSE [signal unit] and NRMSE
     for tag, ys, yr in [("x", x_sim, x_ref), ("xdot", xdot_sim, xdot_ref)]:
         m[f"rmse_{tag}"] = float(np.sqrt(np.mean((ys - yr) ** 2)))
-        m[f"nrmse_range_{tag}"] = _nrmse(ys, yr, "nrmse_range", tag)
+        m[f"nrmse_rge_{tag}"] = _nrmse(ys, yr, "nrmse_range", tag)
         m[f"nrmse_true_{tag}"] = _nrmse(ys, yr, "nrmse_true", tag)
 
     # relative error on mean absorbed power (signed mean: Pabs = Pd + Ps can be
