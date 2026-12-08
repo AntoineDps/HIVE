@@ -83,7 +83,11 @@ out/validated_case/<validated_case>/
 │   ├── spectrum_<group>.csv      ← Welch spectra of x and ẋ
 │   ├── model_stats.csv           ← each metric per model, over the cases (mean, std)
 │   ├── case_stats.csv            ← each metric per case, over the models (mean, std)
-│   └── report.pdf                ← PDF report: summaries, figures, per-case pages, definitions
+│   ├── report/                   ← LaTeX source of the report
+│   │   ├── report.tex            ← document (edit and recompile by hand if needed)
+│   │   ├── report.log            ← pdflatex log
+│   │   └── figures/fig_NN.pdf    ← vector figures of the report
+│   └── report.pdf                ← PDF report (compiled with pdflatex): summaries, figures, per-case pages, definitions
 └── plots/
     ├── *.png
     └── *.pkl             ← interactive figure snapshots

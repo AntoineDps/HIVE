@@ -87,7 +87,9 @@ The other metrics are in the CSVs only.
 
 ## PDF report (`metric/report.pdf`)
 
-One report per `run_metric` run, built from the same results as the CSVs (`source/classes/MetricReport.py`, matplotlib `PdfPages`). A4 portrait pages laid out as a document: running header, page numbers, numbered sections, figures and tables with captions. The figures are drawn at page size, with the model runs numbered as in Table 1.
+One report per `run_metric` run, built from the same results as the CSVs (`source/classes/MetricReport.py`). It is a LaTeX document: Python writes `metric/report/report.tex` and its figures as vector PDF (`metric/report/figures/fig_NN.pdf`, matplotlib at the text width, STIX font), then `pdflatex` compiles it (2 to 3 runs, for the contents and page numbers) and the result is copied to `metric/report.pdf`. A4 portrait, STIX Two font, running header, page numbers, numbered sections, figures and tables with captions; long tables continue over pages. The model runs are numbered as in Table 1.
+
+**Requires a LaTeX distribution** (MiKTeX or TeX Live, `pdflatex` on the PATH, packages: stix2, geometry, booktabs, longtable, xcolor, placeins, enumitem, caption, fancyhdr, lastpage, hyperref). Without `pdflatex`, or when the compilation fails, only `report/report.tex` and the figures are written and a warning names the LaTeX log; the CSVs and plots are not affected. The `.tex` can be edited and compiled by hand.
 
 - **Cover**: validated case, metric config, reference, number of sea states and models, date, git commit of the code ("+ local changes" when the code differs from the commit), contents with page numbers.
 - **1 Setup**: what is compared and how (window), table of model runs, table of sea states (Hs, Te, PTO coefficients).

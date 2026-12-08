@@ -9,6 +9,7 @@ Depending on the run type the requirements can be:
 - A reference raw dataset folder placed under 'data/cfd/' for handle pipeline
 - A reference handled dataset (`.csv`) for validation and identification pipeline placed under `data/handled/`
 - A model folder with model definition (`.json`) for validation and/or identification pipeline placed under `source/models/` 
+- A LaTeX distribution (MiKTeX or TeX Live, `pdflatex` on the PATH) for the PDF report of the metric pipeline; without it only the `.tex` source is written (see [Metric](manual/metric.md#pdf-report-metricreportpdf))
 
 ---
 

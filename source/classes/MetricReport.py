@@ -1,15 +1,12 @@
-import io
 import logging
+import shutil
 import subprocess
-import textwrap
 from datetime import datetime
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from source.config import ROOT
@@ -19,23 +16,27 @@ from source.classes.Metric import (
     _mean_period,
 )
 from source.classes.SimRun import SimRun
+from source.function.fs_utils import rmtree_retry
 
 """
 # -------------------------------------------------------------------------
 # Name:            MetricReport.py
-# Description:     PDF report of a run_metric run (metric/report.pdf), A4
-#                  portrait pages laid out as a document (sections, text,
-#                  numbered figures and tables, page numbers, contents):
-#                    cover (case, reference, date, git commit, contents)
+# Description:     PDF report of a run_metric run, written as a LaTeX
+#                  document (metric/report/report.tex, figures as vector PDF
+#                  in metric/report/figures/) and compiled with pdflatex into
+#                  metric/report.pdf:
+#                    title page (case, reference, date, git commit, contents)
 #                    1 Setup            models, sea states, method
 #                    2 Summary          findings, per-model and per-case tables
 #                    3 Across sea states (2+ cases) statistics, Te x Hs maps
-#                    4 Error statistics within each case
-#                    5 Results per case  x (full, zoom with peaks), spectra,
-#                                        cross-correlation, phase, all scalars
+#                    4 Peak errors within each sea state
+#                    5 Results per sea state  x (full, zoom with peaks),
+#                                        spectra, cross-correlation, phase,
+#                                        all scalars
 #                    Appendix A          metric definitions
-#                  Built twice: a layout pass (page numbers for the contents
-#                  and the page count), then the written pass.
+#                  Without pdflatex (MiKTeX / TeX Live) only the .tex and the
+#                  figures are written, with a warning.
+#                  Fonts: STIX in the figures, STIX Two in the text.
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -45,17 +46,16 @@ from source.classes.SimRun import SimRun
 
 log = logging.getLogger(__name__)
 
-# %% PAGE LAYOUT (figure fractions of an A4 portrait page)
+# %% LAYOUT
 
-PAGE = (8.27, 11.69)  # inches
-L, R = 0.09, 0.91  # text column
-TOP, BOT = 0.935, 0.065
-TEXT_W_IN = (R - L) * PAGE[0]
-BODY_PT = 9.5
-CAPTION_PT = 8.5
-HIGHLIGHT = "#cdeccd"
-XD = r"$\dot{x}$"  # x dot (mathtext: the "ẋ" glyph dot is not drawn)
-EMBED_DPI = 200
+TEXT_W_IN = 16 / 2.54  # LaTeX text width: A4, 2.5 cm margins
+XD = r"$\dot{x}$"  # x dot, valid in mathtext and LaTeX
+FIG_RC = {  # figure fonts matching the STIX Two text of the document
+    "font.family": "STIXGeneral",
+    "mathtext.fontset": "stix",
+    "pdf.fonttype": 42,
+}
+PDFLATEX_RUNS = 3  # at most (contents and page count need 2)
 
 # summary metrics: (key, label, better). better: "low" (smallest is best),
 # "abs" (closest to 0), "high" (largest)
@@ -82,72 +82,107 @@ GRID_METRICS = [
 ZOOM_PERIODS = 6  # zoom window of the per-case x figure [reference periods]
 CORR_PERIODS = 5  # cross-correlation lag window [reference periods]
 
-# metric catalogue (appendix): (group, count, [(key, definition)])
+# metric catalogue (appendix): (group, count, [(key, LaTeX definition)])
 CATALOGUE_MODEL = [
     ("Fit", "6", [
-        ("rmse_{tag}", "√mean((y_sim − y_ref)²), in the signal unit (m, m/s)."),
-        ("nrmse_true_{tag}", "RMSE / RMS(y_ref): the error relative to the size of the signal."),
-        ("nrmse_range_{tag}", "RMSE / (max − min)(y_ref)."),
+        ("rmse_{tag}", r"$\sqrt{\overline{(y_\mathrm{sim}-y_\mathrm{ref})^2}}$, in the signal unit "
+                       r"(m, m/s)."),
+        ("nrmse_true_{tag}", r"RMSE / RMS$(y_\mathrm{ref})$: the error relative to the size of the signal."),
+        ("nrmse_range_{tag}", r"RMSE / $(\max y_\mathrm{ref} - \min y_\mathrm{ref})$."),
     ]),
     ("Offset", "2", [
-        ("offset_{tag}", "mean(y_sim − y_ref): bias of the model, in the signal unit."),
+        ("offset_{tag}", r"$\overline{y_\mathrm{sim}-y_\mathrm{ref}}$: bias of the model, in the signal unit."),
     ]),
-    ("Peaks, absolute", "16 = 4 statistics × 2 sides × 2 signals", [
+    ("Peaks, absolute", r"16 = 4 statistics $\times$ 2 sides $\times$ 2 signals", [
         ("peak_{side}_error_{stat}_{tag}",
-         "The reference record is cut into cycles at the zero up-crossings of y_ref − mean(y_ref). "
-         "In each cycle: crest = max(y − mean y), trough = −min(y − mean y), each run about its own "
-         "mean (heights, not offsets). Per-peak error e_i = p_sim,i − p_ref,i; {stat} = mean, std, "
-         "min, max of the e_i of the sea state, in the signal unit."),
+         r"The reference record is cut into cycles at the zero up-crossings of "
+         r"$y_\mathrm{ref}-\overline{y_\mathrm{ref}}$. In each cycle: crest $=\max(y-\overline{y})$, "
+         r"trough $=-\min(y-\overline{y})$, each run about its own mean (heights, not offsets). "
+         r"Per-peak error $e_i = p_{\mathrm{sim},i}-p_{\mathrm{ref},i}$; \{stat\} = mean, std, min, "
+         r"max of the $e_i$ of the sea state, in the signal unit."),
     ]),
     ("Peaks, relative", "16", [
         ("peak_{side}_rel_error_{stat}_{tag}",
-         "The absolute statistic divided by the mean reference peak height of the sea state "
-         "(one scale per record, as NRMSE: small ripples do not blow it up). mean = relative "
-         "bias of the peak heights."),
+         r"The absolute statistic divided by the mean reference peak height "
+         r"$\overline{p_\mathrm{ref}}$ of the sea state (one scale per record, as NRMSE: small "
+         r"ripples do not blow it up). mean = relative bias of the peak heights."),
     ]),
     ("Phase, Hilbert", "4", [
         ("phase_mean_deg_{tag}",
-         "Circular mean of the instantaneous phase difference φ_ref − φ_sim (Hilbert transform), "
-         f"in degrees, + = model lags; {PHASE_EDGE_PERIODS} reference periods cut at each end of the record."),
-        ("phase_std_deg_{tag}", "Circular std of the same phase difference: how steady the lag is over time."),
+         r"Circular mean of the instantaneous phase difference "
+         r"$\varphi_\mathrm{ref}-\varphi_\mathrm{sim}$ (Hilbert transform), in degrees, $+$ = model "
+         r"lags; <N> reference periods cut at each end of the record."
+         .replace("<N>", str(PHASE_EDGE_PERIODS))),
+        ("phase_std_deg_{tag}",
+         r"Circular std of the same phase difference: how steady the lag is over time."),
     ]),
     ("Phase, cross-correlation", "4", [
         ("phase_lag_s_{tag}",
-         "One time shift for the whole record [s]: the lag where the normalised cross-correlation "
-         "of model and reference is highest, + = model lags."),
+         r"One time shift for the whole record [s]: the lag where the normalised cross-correlation "
+         r"of model and reference is highest, $+$ = model lags."),
         ("corr_peak_{tag}",
-         "The value of that highest point of the correlation curve (−1 to 1; 1 = same shape once "
-         "shifted). 'Peak' of the correlation curve, not a wave peak."),
+         r"The value of that highest point of the correlation curve ($-1$ to 1; 1 = same shape "
+         r"once shifted). `Peak' of the correlation curve, not a wave peak."),
     ]),
     ("Power", "5", [
         ("rel_error_mean_Pabs",
-         "(mean P_sim − mean P_ref) / |mean P_ref|, signed: + = over-prediction of the absorbed power."),
-        ("Pabs_{stat}", f"mean, std, min, max of the absorbed power signal Pabs = −fpto {XD} itself [W]."),
+         r"$(\overline{P_\mathrm{sim}}-\overline{P_\mathrm{ref}})\,/\,|\overline{P_\mathrm{ref}}|$, "
+         r"signed: $+$ = over-prediction of the absorbed power."),
+        ("Pabs_{stat}", r"mean, std, min, max of the absorbed power signal "
+                        r"$P_\mathrm{abs} = -f_\mathrm{pto}\,\dot{x}$ itself [W]."),
     ]),
     ("PTO force", "4", [
         ("fpto_{stat}",
-         "mean, std, min, max of the PTO force signal itself [N]. No relative error on its mean: "
-         "the mean force is close to 0 (about 8 % of its std)."),
+         r"mean, std, min, max of the PTO force signal itself [N]. No relative error on its mean: "
+         r"the mean force is close to 0 (about 8\,\% of its std)."),
     ]),
     ("Cost", "1", [
-        ("time_ratio", "Simulated time / wall-clock time (> 1: faster than real time)."),
+        ("time_ratio", r"Simulated time / wall-clock time ($>1$: faster than real time)."),
     ]),
 ]
 
-
-def _pt(pt: float) -> float:
-    """Points -> figure height fraction."""
-    return pt / 72 / PAGE[1]
-
-
-def _inch(x: float) -> float:
-    """Inches -> figure height fraction."""
-    return x / PAGE[1]
-
-
-def _chars(size: float, width_in: float = TEXT_W_IN) -> int:
-    """Characters per line at a font size (average glyph ~0.53 em)."""
-    return max(20, int(width_in * 72 / (0.53 * size)))
+PREAMBLE = r"""\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{stix2}
+\usepackage[a4paper,margin=2.5cm,headheight=14pt]{geometry}
+\usepackage{graphicx,booktabs,longtable,array}
+\usepackage[table]{xcolor}
+\usepackage[section]{placeins}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{fancyhdr,lastpage}
+\usepackage[hidelinks]{hyperref}
+\DeclareUnicodeCharacter{2212}{\ensuremath{-}}
+\DeclareUnicodeCharacter{00B1}{\ensuremath{\pm}}
+\DeclareUnicodeCharacter{00D7}{\ensuremath{\times}}
+\DeclareUnicodeCharacter{221A}{\ensuremath{\surd}}
+\DeclareUnicodeCharacter{03C6}{\ensuremath{\varphi}}
+\DeclareUnicodeCharacter{03C9}{\ensuremath{\omega}}
+\DeclareUnicodeCharacter{1E8B}{\ensuremath{\dot{x}}}
+\DeclareUnicodeCharacter{25B2}{\ensuremath{\blacktriangle}}
+\DeclareUnicodeCharacter{25BC}{\ensuremath{\blacktriangledown}}
+\DeclareUnicodeCharacter{2264}{\ensuremath{\leq}}
+\DeclareUnicodeCharacter{2265}{\ensuremath{\geq}}
+\DeclareUnicodeCharacter{2248}{\ensuremath{\approx}}
+\DeclareUnicodeCharacter{2192}{\ensuremath{\rightarrow}}
+\definecolor{best}{HTML}{CDECCD}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{gray}<TITLE>}
+\cfoot{\small\thepage\ / \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\hypersetup{pdftitle={<TITLE>},pdfcreator={HIVE run\_metric}}
+"""
 
 
 # %% HELPERS
@@ -174,11 +209,6 @@ def _short_case(g: str) -> str:
     return "_".join(hs_te) if hs_te else g[:20]
 
 
-def _wrap_label(label: str) -> str:
-    """model | solver on two lines (table headers)."""
-    return label.replace(" | ", "\n", 1)
-
-
 def _fmt(v) -> str:
     try:
         v = float(v)
@@ -192,10 +222,6 @@ def _mean_std(vals) -> tuple:
     if vals.empty:
         return np.nan, np.nan
     return float(vals.mean()), float(vals.std())
-
-
-def _pm(m, s) -> str:
-    return _fmt(m) if not np.isfinite(s) else f"{_fmt(m)} ± {_fmt(s)}"
 
 
 def _best_index(values, better: str):
@@ -218,200 +244,148 @@ def _better_of(key: str) -> str:
     return "abs"
 
 
+# %% LATEX TEXT
+
+_ESC = {
+    "\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "_": r"\_",
+    "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+    "|": r"\textbar{}", "<": r"\textless{}", ">": r"\textgreater{}",
+}
+
+
+def _tex(s) -> str:
+    """Plain text -> LaTeX: special characters escaped, $...$ kept as math."""
+    parts = str(s).split("$")
+    return "$".join(p if i % 2 else "".join(_ESC.get(c, c) for c in p)
+                    for i, p in enumerate(parts))
+
+
+def _tt(s) -> str:
+    """Metric key or file name in typewriter."""
+    return r"\texttt{" + _tex(s) + "}"
+
+
+def _hdr(s) -> str:
+    """Table header cell, lines split at newlines."""
+    lines = [r"\bfseries " + _tex(t) for t in str(s).split("\n")]
+    return lines[0] if len(lines) == 1 else r"\shortstack{" + r"\\".join(lines) + "}"
+
+
+def _num_math(v) -> str:
+    s = _fmt(v)
+    if s == "—":
+        return ""
+    if "e" in s:
+        mant, exp = s.split("e")
+        s = rf"{mant}\times 10^{{{int(exp)}}}"
+    return s
+
+
+def _num(v) -> str:
+    """Number (3 significant digits) in math mode, --- when missing."""
+    s = _num_math(v)
+    return f"${s}$" if s else "---"
+
+
+def _pm(m, s) -> str:
+    """mean ± std in math mode (mean alone without std)."""
+    a, b = _num_math(m), _num_math(s)
+    if not a:
+        return "---"
+    return f"${a} \\pm {b}$" if b else f"${a}$"
+
+
 # %% DOCUMENT
 
 
-class _Doc:
-    """
-    Flow layout on A4 portrait pages: headings, paragraphs, figures and
-    tables placed top to bottom, new page when the next item does not fit.
-    pdf None: layout pass only (page numbers, nothing written).
-    """
+class _Tex:
+    """LaTeX body under construction; figures written to fig_dir as PDF."""
 
-    def __init__(self, pdf, title: str, total_pages=None):
-        self.pdf = pdf
-        self.title = title
-        self.total = total_pages
-        self.page = 0
-        self.fig = None
-        self.y = TOP
-        self.headings = []  # (level, label, page)
-        self.sec = [0, 0]
+    def __init__(self, fig_dir: Path):
+        self.fig_dir = fig_dir
+        self.lines = []
         self.n_fig = 0
-        self.n_tab = 0
 
-    # pages
-    def new_page(self, header=True):
-        self.finish()
-        self.page += 1
-        self.fig = plt.figure(figsize=PAGE)
-        self.y = TOP
-        if header:
-            self.fig.text(L, 0.962, self.title, fontsize=7.5, color="0.4")
-            self.fig.add_artist(Line2D([L, R], [0.955, 0.955], lw=0.5, color="0.6"))
-        tot = f" / {self.total}" if self.total else ""
-        self.fig.text(0.5, 0.032, f"{self.page}{tot}", ha="center", fontsize=8, color="0.4")
+    def add(self, s: str):
+        self.lines.append(s)
 
-    def finish(self):
-        if self.fig is not None:
-            if self.pdf is not None:
-                self.pdf.savefig(self.fig)
-            plt.close(self.fig)
-            self.fig = None
+    def section(self, title: str, level: int = 1, clear: bool = True):
+        if clear:
+            self.add(r"\clearpage")
+        self.add("\\" + ("section" if level == 1 else "subsection") + "{" + _tex(title) + "}")
 
-    def ensure(self, need: float):
-        """New page when less than `need` (figure fraction) is left."""
-        if self.fig is None or self.y - need < BOT:
-            self.new_page()
+    def paragraph(self, text: str, raw: bool = False):
+        self.add((text if raw else _tex(text)) + "\n")
 
-    # text
-    def heading(self, text: str, level: int = 1, numbered: bool = True, new_page: bool = False):
-        if numbered:
-            if level == 1:
-                self.sec = [self.sec[0] + 1, 0]
-                text = f"{self.sec[0]}   {text}"
-            else:
-                self.sec[1] += 1
-                text = f"{self.sec[0]}.{self.sec[1]}   {text}"
-        size = 15 if level == 1 else 12
-        if new_page:
-            self.new_page()
-        else:
-            self.ensure(_pt(size) * 2.5 + _inch(1.5))  # keep it with some content
-            if self.y < TOP:
-                self.y -= _pt(size) * 0.8
-        self.y -= _pt(size) * 1.2
-        self.fig.text(L, self.y, text, fontsize=size, weight="bold", va="baseline")
-        self.y -= _pt(size) * 0.9
-        self.headings.append((level, text, self.page))
+    def items(self, items: list):
+        """Bullet list of LaTeX items."""
+        if items:
+            self.add(r"\begin{itemize}[itemsep=1pt,topsep=2pt]")
+            self.lines += [r"\item " + it for it in items]
+            self.add(r"\end{itemize}")
 
-    def paragraph(self, text: str, size: float = BODY_PT, bullet: bool = False,
-                  italic: bool = False, indent_in: float = 0.0, bold: bool = False,
-                  mono: bool = False):
-        width = _chars(size, TEXT_W_IN - indent_in)
-        lines = []
-        for para in text.split("\n"):
-            if bullet:
-                lines += textwrap.wrap(para, width, initial_indent="•  ", subsequent_indent="    ")
-            else:
-                lines += textwrap.wrap(para, width) or [""]
-        lh = _pt(size) * 1.45
-        x = L + indent_in / PAGE[0]
-        for ln in lines:
-            self.ensure(lh)
-            self.y -= lh
-            self.fig.text(x, self.y, ln, fontsize=size, va="baseline",
-                          style="italic" if italic else "normal",
-                          weight="bold" if bold else "normal",
-                          family="monospace" if mono else None)
-        self.y -= lh * 0.45
+    def figure(self, draw, caption: str, height_in: float):
+        """draw(fig, rect) on a figure of the text width; saved as vector PDF."""
+        fig = plt.figure(figsize=(TEXT_W_IN, height_in))
+        try:
+            draw(fig, [0.0, 0.0, 1.0, 1.0])
+            self.n_fig += 1
+            name = f"fig_{self.n_fig:02d}.pdf"
+            fig.savefig(self.fig_dir / name, format="pdf")
+        except Exception as e:
+            log.error("report: figure '%s' failed: %s", caption[:40], e)
+            return
+        finally:
+            plt.close(fig)
+        self.add(r"\begin{figure}[!htbp]\centering")
+        self.add(r"\includegraphics{figures/" + name + "}")
+        self.add(r"\caption{" + _tex(caption) + "}")
+        self.add(r"\end{figure}")
 
-    def _caption(self, text: str, y_top: float) -> float:
-        lh = _pt(CAPTION_PT) * 1.4
-        y = y_top
-        for ln in textwrap.wrap(text, _chars(CAPTION_PT)):
-            y -= lh
-            self.fig.text(L, y, ln, fontsize=CAPTION_PT, style="italic", va="baseline")
-        return y
-
-    # figures
-    def figure(self, content, caption: str, height_in: float = None):
-        """
-        content: a matplotlib Figure (resized to the text width and the
-        height, re-laid out, embedded as an image) or a function
-        draw(page_fig, rect) drawing its own axes in rect (vector).
-        """
-        max_h = (TOP - BOT) * PAGE[1] - 0.9
-        if isinstance(content, Figure):
-            w, h = content.get_size_inches()
-            height_in = height_in or min(max_h, TEXT_W_IN * h / w)
-        height_in = min(height_in, max_h)
-        self.n_fig += 1
-        caption = f"Figure {self.n_fig}: {caption}"
-        n_cap = len(textwrap.wrap(caption, _chars(CAPTION_PT)))
-        self.ensure(_inch(height_in) + n_cap * _pt(CAPTION_PT) * 1.4 + _pt(14))
-        top = self.y - _pt(4)
-        rect = [L, top - _inch(height_in), R - L, _inch(height_in)]
-        if isinstance(content, Figure):
-            if self.pdf is not None:
-                content.set_size_inches(TEXT_W_IN, height_in)
-                try:
-                    content.tight_layout(rect=(0, 0, 1, 0.97))
-                except Exception:
-                    pass
-                buf = io.BytesIO()
-                content.savefig(buf, format="png", dpi=EMBED_DPI)
-                buf.seek(0)
-                ax = self.fig.add_axes(rect)
-                ax.imshow(plt.imread(buf))
-                ax.axis("off")
-            plt.close(content)
-        else:
-            content(self.fig, rect)
-        self.y = self._caption(caption, rect[1] - _pt(4)) - _pt(10)
-
-    # tables
     def table(self, header: list, rows: list, caption: str, highlight=(),
-              size: float = 7.5, label_frac: float = 0.34):
+              align: str = None, label: str = None):
         """
-        rows: lists of cell strings, first cell = row label (left aligned).
-        highlight: {(row index, column index)} cells. Split over pages when
-        longer than the space left (caption repeated, "continued").
+        Long table (split over pages). header: plain text (newline = new line
+        in the cell); rows: LaTeX cells; highlight: {(row, column)} cells.
         """
         if not rows:
             return
-        self.n_tab += 1
-        caption = f"Table {self.n_tab}: {caption}"
-        n_head = max(h.count("\n") + 1 for h in header)
-        row_h = _pt(size) * 1.9
-        head_h = _pt(size) * (1.35 * n_head + 0.8)
         ncol = len(header)
-        widths = [label_frac] + [(1 - label_frac) / max(ncol - 1, 1)] * (ncol - 1)
-        i, first = 0, True
-        while i < len(rows):
-            cap = caption if first else f"{caption} (continued)"
-            n_cap = len(textwrap.wrap(cap, _chars(CAPTION_PT)))
-            cap_h = n_cap * _pt(CAPTION_PT) * 1.4 + _pt(6)
-            self.ensure(cap_h + head_h + row_h * min(4, len(rows) - i))
-            y = self._caption(cap, self.y) - _pt(6)
-            n = max(1, min(len(rows) - i, int((y - BOT - head_h) / row_h)))
-            chunk = rows[i:i + n]
-            h_tot = head_h + n * row_h
-            ax = self.fig.add_axes([L, y - h_tot, R - L, h_tot])
-            ax.axis("off")
-            tab = ax.table(cellText=chunk, colLabels=header, colWidths=widths,
-                           loc="upper center", cellLoc="center")
-            tab.auto_set_font_size(False)
-            tab.set_fontsize(size)
-            for (r, c), cell in tab.get_celld().items():
-                cell.set_height((head_h if r == 0 else row_h) / h_tot)
-                cell.set_linewidth(0.4)
-                if r == 0:
-                    cell.set_facecolor("#eeeeee")
-                    longest = max(len(t) for t in header[c].split("\n")) or 1
-                    col_pt = widths[c] * TEXT_W_IN * 72
-                    cell.set_text_props(weight="bold",
-                                        fontsize=max(5.0, min(size, col_pt / (0.72 * longest))))
-                elif c == 0:
-                    cell.set_text_props(ha="left")
-                    cell.PAD = 0.03
-                if r > 0 and (i + r - 1, c) in highlight:
-                    cell.set_facecolor(HIGHLIGHT)
-            self.y = y - h_tot - _pt(12)
-            i += n
-            first = False
+        size = (r"\small" if ncol <= 4 else r"\footnotesize" if ncol <= 7
+                else r"\scriptsize" if ncol <= 10 else r"\tiny")
+        align = align or "l" + "r" * (ncol - 1)
+        head = " & ".join(_hdr(h) for h in header) + r" \\"
+        cap = _tex(caption)
+        lab = rf"\label{{{label}}}" if label else ""
+        self.add("{" + size + r"\setlength{\tabcolsep}{4pt}")
+        self.add(r"\begin{longtable}{" + align + "}")
+        self.add(r"\caption{" + cap + "}" + lab + r"\\")
+        self.add(r"\toprule " + head + r" \midrule\endfirsthead")
+        self.add(r"\caption[]{" + cap + r" (continued)}\\")
+        self.add(r"\toprule " + head + r" \midrule\endhead")
+        self.add(r"\bottomrule\endlastfoot")
+        for r, row in enumerate(rows):
+            cells = [(r"\cellcolor{best}" + c) if (r, j) in highlight else c
+                     for j, c in enumerate(row)]
+            self.add(" & ".join(cells) + r" \\")
+        self.add(r"\end{longtable}}")
+
+    def document(self, title: str) -> str:
+        pre = PREAMBLE.replace("<TITLE>", _tex(title))
+        return pre + "\\begin{document}\n" + "\n".join(self.lines) + "\n\\end{document}\n"
 
 
-# %% DRAWINGS (vector, in a rect of the page)
+# %% DRAWINGS (vector, in a rect of the figure)
 
 
 def _grid(fig, rect, nrows, ncols, left_in=0.55, bottom_in=0.4, top_in=0.2,
-          hspace=0.45, wspace=0.3, **kw):
+          right_in=0.1, hspace=0.45, wspace=0.3, **kw):
+    W, H = fig.get_size_inches()
     x0, y0, w, h = rect
     return fig.add_gridspec(
         nrows, ncols,
-        left=x0 + left_in / PAGE[0], right=x0 + w,
-        bottom=y0 + _inch(bottom_in), top=y0 + h - _inch(top_in),
+        left=x0 + left_in / W, right=x0 + w - right_in / W,
+        bottom=y0 + bottom_in / H, top=y0 + h - top_in / H,
         hspace=hspace, wspace=wspace, **kw,
     )
 
@@ -501,7 +475,7 @@ def _draw_spec_corr(data, colors, T):
 def _draw_phase(data, colors, models, per_row=4):
     """Hilbert phase difference distribution, x and xdot, one rose per model,
     circular mean as a radial line."""
-    labels = list(data["phase"])
+    labels = [m for m in models if m in data["phase"]]  # run order
     rows_of = [labels[i:i + per_row] for i in range(0, len(labels), per_row)]
 
     def draw(fig, rect):
@@ -597,7 +571,7 @@ def _draw_case_stats(metric_results, models, colors):
         handles = [Line2D([], [], color=colors[m], lw=3) for m in models]
         fig.legend(handles, [_run_tag(models, m) for m in models], fontsize=6.5,
                    ncol=min(len(models), 6), loc="upper center",
-                   bbox_to_anchor=(rect[0] + rect[2] / 2, rect[1] + rect[3] + 0.004), frameon=False)
+                   bbox_to_anchor=(rect[0] + rect[2] / 2, rect[1] + rect[3]), frameon=False)
     return draw
 
 
@@ -654,11 +628,13 @@ def _models_of(metric_results):
     return sorted({l for d in metric_results.values() for l in d["scalars"]})
 
 
-def _cover(doc, info, metric_results, toc):
-    doc.new_page(header=False)
-    f = doc.fig
-    f.text(L, 0.86, "HIVE — model validation report", fontsize=22, weight="bold")
-    f.text(L, 0.825, info.get("validated_case", ""), fontsize=15)
+def _cover(doc, info, metric_results):
+    doc.add(r"\thispagestyle{empty}")
+    doc.add(r"\begin{center}")
+    doc.add(r"{\LARGE\bfseries HIVE --- model validation report}\\[8pt]")
+    doc.add(r"{\Large " + _tex(info.get("validated_case", "")) + r"}")
+    doc.add(r"\end{center}")
+    doc.add(r"\vspace{1em}")
     rows = [
         ("Metric config", info.get("config", "")),
         ("Reference", info.get("reference", "")),
@@ -667,28 +643,15 @@ def _cover(doc, info, metric_results, toc):
         ("Date", datetime.now().strftime("%Y-%m-%d %H:%M")),
         ("Code (git)", _git_commit()),
     ]
-    y = 0.77
-    for k, v in rows:
-        f.text(L, y, k, fontsize=10, weight="bold")
-        f.text(L + 0.2, y, v, fontsize=10)
-        y -= 0.024
-    f.add_artist(Line2D([L, R], [y + 0.005, y + 0.005], lw=0.5, color="0.6"))
-    y -= 0.03
-    f.text(L, y, "Contents", fontsize=13, weight="bold")
-    y -= 0.03
-    for level, text, page in toc:
-        if y < BOT + 0.01:
-            f.text(L, y, "…", fontsize=9)
-            break
-        size = 10 if level == 1 else 9
-        x = L if level == 1 else L + 0.03
-        f.text(x, y, text, fontsize=size, weight="bold" if level == 1 else "normal")
-        f.text(R, y, str(page), fontsize=size, ha="right")
-        y -= 0.022 if level == 1 else 0.019
+    doc.add(r"\begin{tabular}{@{}ll@{}}")
+    doc.lines += [r"\textbf{" + _tex(k) + "} & " + _tex(v) + r" \\" for k, v in rows]
+    doc.add(r"\end{tabular}")
+    doc.add(r"\vspace{1em}\hrule\vspace{1em}")
+    doc.add(r"\tableofcontents")
 
 
 def _setup(doc, info, metric_results, models):
-    doc.heading("Setup", new_page=True)
+    doc.section("Setup")
     ref = info.get("reference", "cfd")
     ref_txt = "the CFD simulation of each sea state" if ref == "cfd" else f"the simulation of {ref}"
     doc.paragraph(
@@ -701,25 +664,24 @@ def _setup(doc, info, metric_results, models):
         "of this report is also in the CSV files of the metric folder."
     )
     doc.table(
-        ["Model run", "Model", "Solver (method, dt, interpolation)"],
-        [[str(i + 1), m.split(" | ")[0], m.split(" | ")[1] if " | " in m else ""]
+        ["Run", "Model", "Solver (method, dt, interpolation)"],
+        [[str(i + 1), _tex(m.split(" | ")[0]), _tex(m.split(" | ", 1)[1] if " | " in m else "")]
          for i, m in enumerate(models)],
         "Model runs compared (model and solver). The run numbers label the models in the figures.",
-        label_frac=0.12,
+        align=r"r l p{0.6\textwidth}", label="tab:runs",
     )
     rows = []
     for g, d in metric_results.items():
         wp = d.get("wave_params") or {}
         parts = {p[0]: p[1:] for p in g.split("_") if p[:1] in ("d", "k")}
-        rows.append([_short_case(g), _fmt(wp.get("Hs")), _fmt(wp.get("Te")),
-                     parts.get("d", "—"), parts.get("k", "—")])
+        rows.append([_tex(_short_case(g)), _num(wp.get("Hs")), _num(wp.get("Te")),
+                     _tex(parts.get("d", "—")), _tex(parts.get("k", "—"))])
     doc.table(["Sea state", "Hs [m]", "Te [s]", "PTO damping [N s/m]", "PTO stiffness [N/m]"],
-              rows, "Sea states: measured significant height and energy period, PTO coefficients.",
-              label_frac=0.28)
+              rows, "Sea states: measured significant height and energy period, PTO coefficients.")
 
 
 def _summary(doc, metric_results, models):
-    doc.heading("Summary", new_page=True)
+    doc.section("Summary")
     n_cases = len(metric_results)
     per_model = {m: pd.DataFrame([d["scalars"][m] for d in metric_results.values()
                                   if m in d["scalars"]]) for m in models}
@@ -729,10 +691,12 @@ def _summary(doc, metric_results, models):
     failed = [m for m in models if not np.isfinite(stats[m]["nrmse_true_x"][0])]
     if failed:
         doc.paragraph(
-            "No valid fit metric for: " + ", ".join(_run_tag(models, m) for m in failed)
-            + ". Its simulation has NaN values in the valid window (diverged or stopped): "
-            "check the run_validate log. It is shown as — in the tables.", italic=True)
+            r"\emph{" + _tex(
+                "No valid fit metric for: " + ", ".join(_run_tag(models, m) for m in failed)
+                + ". Its simulation has NaN values in the valid window (diverged or stopped): "
+                "check the run_validate log. It is shown as --- in the tables.") + "}", raw=True)
     doc.paragraph(f"Best model per metric ({over}; mean, and std when there are several sea states):")
+    items = []
     for key, lbl, better in SUMMARY_METRICS:
         means = [stats[m][key][0] for m in models]
         i = _best_index(means, better)
@@ -740,22 +704,22 @@ def _summary(doc, metric_results, models):
             continue
         j = _best_index([-abs(v) if better == "abs" else (-v if better == "low" else v)
                          for v in means], "high")  # worst
-        txt = f"{lbl}: best {models[i]} ({_pm(*stats[models[i]][key])})"
+        txt = _tex(f"{lbl}: best {models[i]} (") + _pm(*stats[models[i]][key]) + ")"
         if len(models) > 1 and j is not None and j != i:
-            txt += f", worst {models[j]} ({_pm(*stats[models[j]][key])})"
-        doc.paragraph(txt, bullet=True, size=9)
+            txt += _tex(f", worst {models[j]} (") + _pm(*stats[models[j]][key]) + ")"
+        items.append(txt)
+    doc.items(items)
 
-    header = ["Metric"] + [_run_header(models, m) for m in models]
     rows, hl = [], set()
     for r, (key, lbl, better) in enumerate(SUMMARY_METRICS):
-        rows.append([lbl] + [_pm(*stats[m][key]) for m in models])
+        rows.append([_tex(lbl)] + [_pm(*stats[m][key]) for m in models])
         i = _best_index([stats[m][key][0] for m in models], better)
         if i is not None and len(models) > 1:
             hl.add((r, i + 1))
-    doc.table(header, rows,
-              f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE / RMSE, "
-              "closest to 0 for signed errors, largest correlation and time ratio). All metrics: "
-              "model_stats.csv.", hl, size=7)
+    doc.table(["Metric"] + [_run_header(models, m) for m in models], rows,
+              f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE / "
+              "RMSE, closest to 0 for signed errors, largest correlation and time ratio). All "
+              "metrics: model_stats.csv.", hl)
 
     if n_cases > 1:
         cases = list(metric_results)
@@ -763,24 +727,24 @@ def _summary(doc, metric_results, models):
             chunk = cases[k0:k0 + 5]
             rows = []
             for key, lbl, _ in SUMMARY_METRICS:
-                row = [lbl]
+                row = [_tex(lbl)]
                 for g in chunk:
                     df = pd.DataFrame(list(metric_results[g]["scalars"].values()))
-                    row.append(_pm(*_mean_std(df[key])) if key in df else "—")
+                    row.append(_pm(*_mean_std(df[key])) if key in df else "---")
                 rows.append(row)
             doc.table(["Metric"] + [_short_case(g).replace("_", "\n") for g in chunk], rows,
                       "Main metrics per sea state, mean ± std over the models: how hard each "
-                      "sea state is for all models. All metrics: case_stats.csv.", size=7)
+                      "sea state is for all models. All metrics: case_stats.csv.")
 
 
 def _across(doc, metric_results, models, colors):
-    doc.heading("Across sea states", new_page=True)
+    doc.section("Across sea states")
     doc.paragraph(
         "How the main metrics vary with the sea state. Grey dots: the value of each sea state; "
         "colored marker and bar: mean ± std over the sea states."
     )
     doc.figure(_draw_across(metric_results, models, colors),
-               "Main metrics over the sea states, per model.", height_in=7.6)
+               "Main metrics over the sea states, per model run (Table 1).", height_in=7.6)
     if sum(1 for d in metric_results.values() if d.get("wave_params")) >= 2:
         doc.paragraph("The same metrics placed on the Te × Hs plane of the sea states.")
         doc.figure(_draw_maps(metric_results, models),
@@ -789,46 +753,49 @@ def _across(doc, metric_results, models, colors):
 
 
 def _error_stats(doc, metric_results, models, colors):
-    doc.heading("Peak errors within each sea state", new_page=True)
+    doc.section("Peak errors within each sea state")
     doc.paragraph(
         f"Distribution of the per-peak errors of x and {XD} (crests and troughs) within each sea "
         "state, in physical units (absolute) and divided by the mean reference peak of the sea "
         "state (relative). Per model and sea state: line = mean, band = ± std, whiskers = min and max."
     )
     doc.figure(_draw_case_stats(metric_results, models, colors),
-               "Per-peak error statistics within each sea state, per model run (Table 1).", height_in=7.0)
+               "Per-peak error statistics within each sea state, per model run (Table 1).", height_in=7.6)
 
 
-def _case(doc, group, info, data, colors, models_all, t_w, t_c, new_page=True):
-    doc.heading(f"Sea state {_short_case(group)}", level=2, new_page=new_page)
+def _case(doc, group, info, data, colors, models_all, t_w, t_c, clear=True):
+    doc.section(f"Sea state {_short_case(group)}", level=2, clear=clear)
     sc = data["scalars"]
     models = list(sc)
     wp = data.get("wave_params") or {}
-    txt = (f"Case {group}: Hs = {_fmt(wp.get('Hs'))} m, Te = {_fmt(wp.get('Te'))} s. ")
+    txt = (_tex(f"Case {group}: Hs = ") + _num(wp.get("Hs")) + " m, Te = "
+           + _num(wp.get("Te")) + " s. ")
     if models:
         i = _best_index([sc[m].get("nrmse_true_x", np.nan) for m in models], "low")
         if i is not None:
-            txt += (f"Best displacement fit: {models[i]} (NRMSE x {_fmt(sc[models[i]]['nrmse_true_x'])}). ")
+            txt += (_tex(f"Best displacement fit: {models[i]} (NRMSE x ")
+                    + _num(sc[models[i]]["nrmse_true_x"]) + "). ")
         pw = [sc[m].get("rel_error_mean_Pabs", np.nan) for m in models]
         if np.isfinite(pw).any():
-            txt += (f"Mean power error from {_fmt(np.nanmin(pw) * 100)} % to "
-                    f"{_fmt(np.nanmax(pw) * 100)} % over the models. ")
+            txt += (r"Mean power error from " + _num(np.nanmin(pw) * 100) + r"\,\% to "
+                    + _num(np.nanmax(pw) * 100) + r"\,\% over the models. ")
         lag = [sc[m].get("phase_lag_s_x", np.nan) for m in models]
         if np.isfinite(lag).any():
-            txt += f"Lag of x from {_fmt(np.nanmin(lag))} s to {_fmt(np.nanmax(lag))} s (+ = model lags)."
-    doc.paragraph(txt)
+            txt += (r"Lag of x from " + _num(np.nanmin(lag)) + " s to " + _num(np.nanmax(lag))
+                    + r" s ($+$ = model lags).")
+    doc.paragraph(txt, raw=True)
     ref = info["reference"]
     t_full = ref.dataset["t"].to_numpy()
     m = (t_full >= t_full[0] + t_w) & (t_full <= t_full[-1] - t_c)
     T = _mean_period(ref.dataset["x"].to_numpy()[m], t_full[m])
     doc.figure(_draw_x(info, data, colors, t_w, t_c),
                "Displacement x: valid window (top) and zoom with the paired peaks used by the "
-               "peak metrics (bottom).", height_in=5.6)
+               "peak metrics (bottom).", height_in=5.0)
     if data.get("spec_ref") is not None and data.get("corr"):
         doc.figure(_draw_spec_corr(data, colors, T),
                    f"Welch spectra (top, {WELCH_SEGMENT_S:.0f} s segments) and normalised "
                    f"cross-correlation with the reference (bottom, ± {CORR_PERIODS} periods; "
-                   "dashed: reference autocorrelation).", height_in=5.2)
+                   "dashed: reference autocorrelation).", height_in=4.8)
     if data.get("phase"):
         draw, h = _draw_phase(data, colors, models_all)
         doc.figure(draw, "Instantaneous (Hilbert) phase difference, distribution over the valid "
@@ -846,77 +813,105 @@ def _case(doc, group, info, data, colors, models_all, t_w, t_c, new_page=True):
             if i is not None and len(runs) > 1:
                 hl.add((r, i + 2))
         doc.table(["Metric", "reference"] + [_run_header(models_all, c) for c in runs],
-                  [[k] + [_fmt(v) for v in df.loc[k]] for k in df.index],
+                  [[_tt(k)] + [_num(v) for v in df.loc[k]] for k in df.index],
                   f"All scalar metrics of {_short_case(group)}: the reference column holds the "
                   "statistics of its power and PTO force. Green: best model per row (not for the "
-                  "signal statistics). Same values as the scalar CSV of the case.",
-                  hl, size=6.5, label_frac=0.28)
+                  "signal statistics). Same values as the scalar CSV of the case.", hl)
 
 
 def _appendix(doc):
-    doc.heading("Appendix A   Metrics", numbered=False, new_page=True)
+    doc.add(r"\clearpage")
+    doc.add(r"\appendix")
+    doc.section("Metrics", clear=False)
     doc.paragraph(
-        "{tag}: x (displacement, m) or xdot (velocity, m/s). {side}: crest or trough. {stat}: "
-        "mean, std, min, max. Every metric is computed on the valid window (warm-up and causal "
-        "end cut), the errors on the coarser of the model and reference time grids. Std within a "
-        "sea state: population std; across sea states or models: sample std.", size=9)
+        r"\{tag\}: \texttt{x} (displacement, m) or \texttt{xdot} (velocity, m/s). \{side\}: "
+        r"\texttt{crest} or \texttt{trough}. \{stat\}: \texttt{mean}, \texttt{std}, \texttt{min}, "
+        r"\texttt{max}. Every metric is computed on the valid window (warm-up and causal end cut), "
+        r"the errors on the coarser of the model and reference time grids. Std within a sea state: "
+        r"population std; across sea states or models: sample std.", raw=True)
 
-    def _group(title, count, items):
-        doc.paragraph(f"{title}  ({count})", size=9.5, bold=True)
-        doc.y += _pt(9.5) * 0.5
-        for k, v in items:
-            doc.paragraph(k, size=8.5, indent_in=0.2, mono=True)
-            doc.y += _pt(8.5) * 0.7
-            doc.paragraph(v, size=8.5, indent_in=0.5)
-
-    doc.heading("Per model and sea state  (scalar_<sea state>.csv, 58 per model)", level=2, numbered=False)
+    doc.section("Per model and sea state (scalar_<sea state>.csv, 58 per model)", level=2, clear=False)
     for title, count, items in CATALOGUE_MODEL:
-        _group(title, count, items)
-    doc.paragraph("The row 'reference' of the CSV holds the Pabs_{stat} and fpto_{stat} of the "
-                  "reference, for comparison.", size=8.5, italic=True)
-    doc.heading("Per model across sea states  (model_stats.csv)", level=2, numbered=False)
-    doc.paragraph("For every metric above: {metric}_mean and {metric}_std over the sea states "
-                  "(116 columns). Rows: the models, and the reference (its power and force "
-                  "statistics).", size=9)
-    doc.heading("Per sea state across models  (case_stats.csv)", level=2, numbered=False)
-    doc.paragraph("For every metric above: {metric}_mean and {metric}_std over the models of the "
-                  "sea state: how hard each sea state is for all models. Rows: the sea states.", size=9)
-    doc.heading("Other outputs per sea state", level=2, numbered=False)
-    for k, v in [
+        doc.add(r"\paragraph{" + _tex(title) + " (" + count + ")}")
+        doc.add(r"\begin{description}[style=nextline,leftmargin=1.5em,itemsep=2pt,"
+                r"font=\normalfont\ttfamily\small]")
+        doc.lines += [r"\item[" + _tex(k) + "] " + v for k, v in items]
+        doc.add(r"\end{description}")
+    doc.paragraph(r"\emph{The row `reference' of the CSV holds the \texttt{Pabs\_\{stat\}} and "
+                  r"\texttt{fpto\_\{stat\}} of the reference, for comparison.}", raw=True)
+    doc.section("Per model across sea states (model_stats.csv)", level=2, clear=False)
+    doc.paragraph(r"For every metric above: \texttt{\{metric\}\_mean} and \texttt{\{metric\}\_std} "
+                  r"over the sea states (116 columns). Rows: the models, and the reference (its "
+                  r"power and force statistics).", raw=True)
+    doc.section("Per sea state across models (case_stats.csv)", level=2, clear=False)
+    doc.paragraph(r"For every metric above: \texttt{\{metric\}\_mean} and \texttt{\{metric\}\_std} "
+                  r"over the models of the sea state: how hard each sea state is for all models. "
+                  r"Rows: the sea states.", raw=True)
+    doc.section("Other outputs per sea state", level=2, clear=False)
+    doc.items([_tt(k) + ": " + _tex(v) for k, v in [
         ("cross_corr_<sea state>.csv", "normalised cross-correlation vs lag, with the reference autocorrelation"),
         ("inst_phase_<sea state>.csv", "instantaneous phase difference vs time"),
         ("peaks_<sea state>.csv", "every paired peak: cycle start, peak times, heights, error"),
         ("spectrum_<sea state>.csv",
          f"Welch spectra of x and {XD} (Hann window, {WELCH_SEGMENT_S:.0f} s segments, 50 % overlap)"),
-    ]:
-        doc.paragraph(f"{k}: {v}", size=8.5, bullet=True)
+    ]])
 
 
-def _build(doc, metric_results, groups, info, toc):
+def _build(doc, metric_results, groups, info):
     models = _models_of(metric_results)
     cmap = plt.cm.tab10
     colors = {m: cmap(i % 10) for i, m in enumerate(models)}
     t_w, t_c = info.get("t_warmup", 0.0), info.get("t_causal", 0.0)
-    _cover(doc, info, metric_results, toc)
+    _cover(doc, info, metric_results)
     _setup(doc, info, metric_results, models)
     _summary(doc, metric_results, models)
     if len(metric_results) >= 2:
         _across(doc, metric_results, models, colors)
     _error_stats(doc, metric_results, models, colors)
-    doc.heading("Results per sea state", new_page=True)
+    doc.section("Results per sea state")
     doc.paragraph("One section per sea state: displacement, spectra, cross-correlation, phase, "
                   "and the table of all scalar metrics.")
     first = True
     for group, data in metric_results.items():
         if not data["scalars"] or group not in groups:
             continue
+        n = len(doc.lines)
         try:  # the first sea state right after the section text
-            _case(doc, group, groups[group], data, colors, models, t_w, t_c, new_page=not first)
+            _case(doc, group, groups[group], data, colors, models, t_w, t_c, clear=not first)
         except Exception as e:
-            log.error("report: page of %s failed: %s", group, e)
+            log.error("report: section of %s failed: %s", group, e)
+            del doc.lines[n:]  # no half-written section
         first = False
     _appendix(doc)
-    doc.finish()
+
+
+# %% COMPILE
+
+
+def _compile(tex_path: Path) -> bool:
+    """pdflatex until the contents and page references are settled."""
+    exe = shutil.which("pdflatex")
+    if exe is None:
+        log.warning("pdflatex not found (install MiKTeX or TeX Live): only %s written", tex_path)
+        return False
+    for run in range(PDFLATEX_RUNS):
+        try:
+            res = subprocess.run(
+                [exe, "-interaction=nonstopmode", "-halt-on-error", tex_path.name],
+                cwd=tex_path.parent, capture_output=True, text=True, errors="replace", timeout=600,
+            )
+        except subprocess.TimeoutExpired:
+            log.warning("pdflatex timed out: see %s", tex_path.with_suffix(".log"))
+            return False
+        if res.returncode != 0:
+            errors = [l for l in res.stdout.splitlines() if l.startswith("!")]
+            log.warning("pdflatex failed (%s): see %s", "; ".join(errors[:3]) or "no message",
+                        tex_path.with_suffix(".log"))
+            return False
+        log_txt = tex_path.with_suffix(".log").read_text(encoding="latin-1", errors="replace")
+        if run >= 1 and "Rerun to get" not in log_txt and "may have changed" not in log_txt:
+            break
+    return True
 
 
 # %% MAIN
@@ -924,20 +919,26 @@ def _build(doc, metric_results, groups, info, toc):
 
 def build_report(metric_results: dict, groups: dict, pdf_path: Path, info: dict):
     """
-    Write the PDF report. groups: the metric groups ({group: {"reference",
-    "models"}}, as given to Metric.compute_all) for the time series. info:
-    validated_case, config, reference, t_warmup, t_causal.
+    Write the LaTeX report (pdf_path.parent / "report": report.tex, figures/)
+    and compile it to pdf_path. groups: the metric groups ({group:
+    {"reference", "models"}}, as given to Metric.compute_all) for the time
+    series. info: validated_case, config, reference, t_warmup, t_causal.
     """
     if not metric_results:
         log.warning("No metric results: no report")
         return
-    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    tex_dir = pdf_path.parent / "report"
+    if tex_dir.exists():
+        rmtree_retry(tex_dir)
+    fig_dir = tex_dir / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
     title = f"HIVE validation report — {info.get('validated_case', '')}"
-    # layout pass: page numbers of the headings and page count
-    layout = _Doc(None, title)
-    _build(layout, metric_results, groups, info, toc=[])
-    toc = [h for h in layout.headings]
-    with PdfPages(pdf_path, metadata={"Title": title, "Creator": "HIVE run_metric"}) as pdf:
-        doc = _Doc(pdf, title, total_pages=layout.page)
-        _build(doc, metric_results, groups, info, toc=toc)
-    log.info("Saved: %s (%d pages)", pdf_path.name, layout.page)
+    doc = _Tex(fig_dir)
+    with plt.rc_context(FIG_RC):
+        _build(doc, metric_results, groups, info)
+    tex_path = tex_dir / "report.tex"
+    tex_path.write_text(doc.document(title), encoding="utf-8")
+    log.info("Saved: %s (%d figures)", tex_path.relative_to(pdf_path.parent), doc.n_fig)
+    if _compile(tex_path):
+        shutil.copyfile(tex_path.with_suffix(".pdf"), pdf_path)
+        log.info("Saved: %s", pdf_path.name)
