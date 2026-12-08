@@ -27,13 +27,16 @@ from source.function.fs_utils import rmtree_retry
 #                  metric/report.pdf:
 #                    title page (case, reference, date, git commit, contents)
 #                    1 Setup            models, sea states, method
-#                    2 Summary          findings, per-model and per-case tables
-#                    3 Across sea states (2+ cases) statistics, Te x Hs maps
-#                    4 Peak errors within each sea state
-#                    5 Results per sea state  x (full, zoom with peaks),
-#                                        spectra, cross-correlation, phase,
-#                                        all scalars
+#                    2 Summary          main metrics per model
+#                    3 Time series      per sea state: x, xdot (full, zoom
+#                                       with peaks), spectra
+#                    4 Phase and lag    per sea state: phase metrics,
+#                                       cross-correlation, Hilbert roses
+#                    5 Peak errors      statistics within each sea state
+#                    6 Across sea states (2+ cases) statistics, Te x Hs maps
+#                    7 Across models    spread of each sea state over models
 #                    Appendix A          metric definitions
+#                    Appendix B          all scalar metrics per sea state
 #                  Without pdflatex (MiKTeX / TeX Live) only the .tex and the
 #                  figures are written, with a warning.
 #                  Fonts: STIX in the figures, STIX Two in the text.
@@ -56,6 +59,7 @@ FIG_RC = {  # figure fonts matching the STIX Two text of the document
     "pdf.fonttype": 42,
 }
 PDFLATEX_RUNS = 3  # at most (contents and page count need 2)
+SHORT_TABLE = 25  # tables up to this many rows float, longer ones split over pages
 
 # summary metrics: (key, label, better). better: "low" (smallest is best),
 # "abs" (closest to 0), "high" (largest)
@@ -312,6 +316,8 @@ class _Tex:
     def section(self, title: str, level: int = 1, clear: bool = True):
         if clear:
             self.add(r"\clearpage")
+        elif level == 2:
+            self.add(r"\FloatBarrier")  # figures stay in their subsection
         self.add("\\" + ("section" if level == 1 else "subsection") + "{" + _tex(title) + "}")
 
     def paragraph(self, text: str, raw: bool = False):
@@ -343,10 +349,11 @@ class _Tex:
         self.add(r"\end{figure}")
 
     def table(self, header: list, rows: list, caption: str, highlight=(),
-              align: str = None, label: str = None):
+              align: str = None, label: str = None, stretch: float = 1.0):
         """
-        Long table (split over pages). header: plain text (newline = new line
-        in the cell); rows: LaTeX cells; highlight: {(row, column)} cells.
+        Table: a float up to SHORT_TABLE rows, else a long table split over
+        pages. header: plain text (newline = new line in the cell); rows:
+        LaTeX cells; highlight: {(row, column)} cells.
         """
         if not rows:
             return
@@ -357,17 +364,29 @@ class _Tex:
         head = " & ".join(_hdr(h) for h in header) + r" \\"
         cap = _tex(caption)
         lab = rf"\label{{{label}}}" if label else ""
-        self.add("{" + size + r"\setlength{\tabcolsep}{4pt}")
+        body = [" & ".join((r"\cellcolor{best}" + c) if (r, j) in highlight else c
+                           for j, c in enumerate(row)) + r" \\"
+                for r, row in enumerate(rows)]
+        fmt = (size + r"\setlength{\tabcolsep}{4pt}"
+               + r"\renewcommand{\arraystretch}{" + f"{stretch}" + "}")
+        if len(rows) <= SHORT_TABLE:
+            self.add(r"\begin{table}[htbp]\centering" + fmt)
+            self.add(r"\caption{" + cap + "}" + lab)
+            self.add(r"\begin{tabular}{" + align + "}")
+            self.add(r"\toprule " + head + r" \midrule")
+            self.lines += body
+            self.add(r"\bottomrule")
+            self.add(r"\end{tabular}")
+            self.add(r"\end{table}")
+            return
+        self.add("{" + fmt)
         self.add(r"\begin{longtable}{" + align + "}")
         self.add(r"\caption{" + cap + "}" + lab + r"\\")
         self.add(r"\toprule " + head + r" \midrule\endfirsthead")
         self.add(r"\caption[]{" + cap + r" (continued)}\\")
         self.add(r"\toprule " + head + r" \midrule\endhead")
         self.add(r"\bottomrule\endlastfoot")
-        for r, row in enumerate(rows):
-            cells = [(r"\cellcolor{best}" + c) if (r, j) in highlight else c
-                     for j, c in enumerate(row)]
-            self.add(" & ".join(cells) + r" \\")
+        self.lines += body
         self.add(r"\end{longtable}}")
 
     def document(self, title: str) -> str:
@@ -393,51 +412,65 @@ def _grid(fig, rect, nrows, ncols, left_in=0.55, bottom_in=0.4, top_in=0.2,
 def _small(ax, title=None):
     ax.tick_params(labelsize=7)
     ax.grid(True, alpha=0.35)
+    if ax.name == "rectilinear":
+        ax.ticklabel_format(axis="y", useOffset=False)  # no "1e-5 + 0.999" offset
     if title:
         ax.set_title(title, fontsize=8)
 
 
-def _draw_x(group_info, data, colors, t_w, t_c):
-    """x over the valid window, and a zoom with the paired peaks."""
+def _window(group_info, t_w, t_c):
+    """Valid window of the reference: (t_s, t_e, t_ref, mask, period)."""
+    ref = group_info["reference"]
+    t_full = ref.dataset["t"].to_numpy()
+    t_s, t_e = t_full[0] + t_w, t_full[-1] - t_c
+    m = (t_full >= t_s) & (t_full <= t_e)
+    T = _mean_period(ref.dataset["x"].to_numpy()[m], t_full[m])
+    return t_s, t_e, t_full, m, T
+
+
+SERIES = (("x", "x [m]", "x"), ("xdot", f"{XD} [m/s]", XD))
+
+
+def _draw_series(group_info, data, colors, t_w, t_c):
+    """x and xdot: valid window and a zoom with the paired peaks."""
     def draw(fig, rect):
         ref = group_info["reference"]
-        t_full = ref.dataset["t"].to_numpy()
-        t_s, t_e = t_full[0] + t_w, t_full[-1] - t_c
-        m = (t_full >= t_s) & (t_full <= t_e)
-        t_r, x_r = t_full[m], ref.dataset["x"].to_numpy()[m]
-        gs = _grid(fig, rect, 2, 1, hspace=0.35)
-        axes = [fig.add_subplot(gs[0]), fig.add_subplot(gs[1])]
-        for ax in axes:
-            ax.plot(t_r, x_r, color="k", lw=1.1, label="reference")
-            for sr in group_info["models"]:
-                if sr.label not in data["scalars"]:
-                    continue
-                t = sr.dataset["t"].to_numpy()
-                k = (t >= t_s) & (t <= t_e)
-                ax.plot(t[k], sr.dataset["x"].to_numpy()[k], lw=0.8, alpha=0.9,
-                        color=colors[sr.label], label=sr.label)
-            ax.set_ylabel("x [m]", fontsize=8)
-            _small(ax)
-        T = _mean_period(x_r, t_r)
-        if np.isfinite(T):
-            mid = 0.5 * (t_r[0] + t_r[-1])
-            axes[1].set_xlim(mid - ZOOM_PERIODS * T / 2, mid + ZOOM_PERIODS * T / 2)
-        if data.get("peaks"):
-            SimRun._draw_peaks(axes[1], data["peaks"])
-            axes[1].get_legend().remove()
-            axes[1].grid(False, axis="x")  # the shaded cycles mark the time
-        axes[0].legend(fontsize=6.5, ncol=2, loc="upper right")
-        axes[0].set_title("valid window", fontsize=8)
-        axes[1].set_title(f"zoom on {ZOOM_PERIODS} periods: crests ▲, troughs ▼ "
-                          "(reference open black), reference cycles shaded alternately", fontsize=8)
+        t_s, t_e, t_full, m, T = _window(group_info, t_w, t_c)
+        gs = _grid(fig, rect, 4, 1, hspace=0.5)
+        for v, (var, ylab, name) in enumerate(SERIES):
+            axes = [fig.add_subplot(gs[2 * v]), fig.add_subplot(gs[2 * v + 1])]
+            for ax in axes:
+                ax.plot(t_full[m], ref.dataset[var].to_numpy()[m], color="k", lw=1.1, label="reference")
+                for sr in group_info["models"]:
+                    if sr.label not in data["scalars"]:
+                        continue
+                    t = sr.dataset["t"].to_numpy()
+                    k = (t >= t_s) & (t <= t_e)
+                    ax.plot(t[k], sr.dataset[var].to_numpy()[k], lw=0.8, alpha=0.9,
+                            color=colors[sr.label], label=sr.label)
+                ax.set_ylabel(ylab, fontsize=8)
+                _small(ax)
+            if np.isfinite(T):
+                mid = 0.5 * (t_s + t_e)
+                axes[1].set_xlim(mid - ZOOM_PERIODS * T / 2, mid + ZOOM_PERIODS * T / 2)
+            if data.get("peaks"):
+                SimRun._draw_peaks(axes[1], data["peaks"], var)
+                if axes[1].get_legend():
+                    axes[1].get_legend().remove()
+                axes[1].grid(False, axis="x")  # the shaded cycles mark the time
+            axes[0].set_title(f"{name}, valid window", fontsize=8)
+            axes[1].set_title(f"{name}, zoom on {ZOOM_PERIODS} periods: crests ▲, troughs ▼ "
+                              "(reference open black), reference cycles shaded alternately", fontsize=8)
+            if v == 0:
+                axes[0].legend(fontsize=6.5, ncol=2, loc="upper right")
         axes[1].set_xlabel("t [s]", fontsize=8)
     return draw
 
 
-def _draw_spec_corr(data, colors, T):
-    """Welch spectra and cross-correlation of x and xdot."""
+def _draw_spec(data, colors):
+    """Welch spectra of x and xdot."""
     def draw(fig, rect):
-        gs = _grid(fig, rect, 2, 2, hspace=0.5, wspace=0.3)
+        gs = _grid(fig, rect, 1, 2, wspace=0.3)
         sr = data["spec_ref"]
         w, s = np.asarray(sr["w"]), np.asarray(sr["x"])
         pos = w > 0
@@ -455,12 +488,19 @@ def _draw_spec_corr(data, colors, T):
             _small(ax, f"spectrum of {XD if var == 'xdot' else 'x'}")
             if col == 0:
                 ax.legend(fontsize=6, loc="upper right")
+    return draw
 
-            ax = fig.add_subplot(gs[1, col])
-            cr = data["corr_ref"]
+
+def _draw_corr(data, colors, T):
+    """Normalised cross-correlation of x and xdot with the reference."""
+    def draw(fig, rect):
+        gs = _grid(fig, rect, 1, 2, wspace=0.3)
+        cr = data["corr_ref"]
+        for col, var in enumerate(("x", "xdot")):
+            ax = fig.add_subplot(gs[0, col])
             ax.plot(cr["lag_s"], cr[var], color="k", lw=1.0, ls="--", label="reference autocorrelation")
             for label, d in data["corr"].items():
-                ax.plot(d["lag_s"], d[var], lw=0.8, alpha=0.9, color=colors[label])
+                ax.plot(d["lag_s"], d[var], lw=0.8, alpha=0.9, color=colors[label], label=label)
             ax.axvline(0, color="0.5", lw=0.6, ls=":")
             if np.isfinite(T):
                 ax.set_xlim(-CORR_PERIODS * T, CORR_PERIODS * T)
@@ -523,6 +563,44 @@ def _draw_across(metric_results, models, colors):
                 ax.set_xlabel("model run (Table 1)", fontsize=7)
             ax.set_xlim(-0.5, len(models) - 0.5)
             _small(ax, lbl)
+    return draw
+
+
+def _draw_across_models(metric_results, models, colors):
+    """Summary metrics per sea state: model values (colored dots), mean ± std
+    over the models (black)."""
+    groups = list(metric_results)
+
+    def draw(fig, rect):
+        n = len(SUMMARY_METRICS)
+        gs = _grid(fig, rect, (n + 1) // 2, 2, left_in=0.55, bottom_in=0.5, top_in=0.45,
+                   hspace=0.75, wspace=0.35)
+        width = 0.5 / max(len(models), 1)
+        for i, (key, lbl, _) in enumerate(SUMMARY_METRICS):
+            ax = fig.add_subplot(gs[i // 2, i % 2])
+            for j, g in enumerate(groups):
+                sc = metric_results[g]["scalars"]
+                vals = []
+                for k, m in enumerate(models):
+                    v = sc.get(m, {}).get(key, np.nan)
+                    if np.isfinite(v):
+                        ax.scatter(j + 0.1 + k * width, v, s=10, color=colors[m], zorder=3)
+                        vals.append(v)
+                if vals:
+                    std = np.std(vals, ddof=1) if len(vals) > 1 else 0.0
+                    ax.errorbar(j - 0.15, np.mean(vals), yerr=std, fmt="o", color="k",
+                                ms=4, capsize=3, zorder=4)
+            if key not in ("corr_peak_x", "time_ratio", "nrmse_true_x", "nrmse_true_xdot", "rmse_x"):
+                ax.axhline(0, color="k", lw=0.6)
+            ax.set_xticks(range(len(groups)))
+            ax.set_xticklabels([_short_case(g).replace("_", "\n") for g in groups], fontsize=6)
+            ax.set_xlim(-0.6, len(groups) - 0.4)
+            _small(ax, lbl)
+        handles = ([Line2D([], [], color="k", marker="o", ls="", ms=4)]
+                   + [Line2D([], [], color=colors[m], marker="o", ls="", ms=4) for m in models])
+        fig.legend(handles, ["mean ± std over the models"] + [_run_tag(models, m) for m in models],
+                   fontsize=6.5, ncol=min(len(models) + 1, 5), loc="upper center",
+                   bbox_to_anchor=(rect[0] + rect[2] / 2, rect[1] + rect[3]), frameon=False)
     return draw
 
 
@@ -695,21 +773,6 @@ def _summary(doc, metric_results, models):
                 "No valid fit metric for: " + ", ".join(_run_tag(models, m) for m in failed)
                 + ". Its simulation has NaN values in the valid window (diverged or stopped): "
                 "check the run_validate log. It is shown as --- in the tables.") + "}", raw=True)
-    doc.paragraph(f"Best model per metric ({over}; mean, and std when there are several sea states):")
-    items = []
-    for key, lbl, better in SUMMARY_METRICS:
-        means = [stats[m][key][0] for m in models]
-        i = _best_index(means, better)
-        if i is None:
-            continue
-        j = _best_index([-abs(v) if better == "abs" else (-v if better == "low" else v)
-                         for v in means], "high")  # worst
-        txt = _tex(f"{lbl}: best {models[i]} (") + _pm(*stats[models[i]][key]) + ")"
-        if len(models) > 1 and j is not None and j != i:
-            txt += _tex(f", worst {models[j]} (") + _pm(*stats[models[j]][key]) + ")"
-        items.append(txt)
-    doc.items(items)
-
     rows, hl = [], set()
     for r, (key, lbl, better) in enumerate(SUMMARY_METRICS):
         rows.append([_tex(lbl)] + [_pm(*stats[m][key]) for m in models])
@@ -719,30 +782,124 @@ def _summary(doc, metric_results, models):
     doc.table(["Metric"] + [_run_header(models, m) for m in models], rows,
               f"Main metrics per model, mean ± std {over}. Green: best model (smallest NRMSE / "
               "RMSE, closest to 0 for signed errors, largest correlation and time ratio). All "
-              "metrics: model_stats.csv.", hl)
-
-    if n_cases > 1:
-        cases = list(metric_results)
-        for k0 in range(0, len(cases), 5):  # at most 5 sea states per table
-            chunk = cases[k0:k0 + 5]
-            rows = []
-            for key, lbl, _ in SUMMARY_METRICS:
-                row = [_tex(lbl)]
-                for g in chunk:
-                    df = pd.DataFrame(list(metric_results[g]["scalars"].values()))
-                    row.append(_pm(*_mean_std(df[key])) if key in df else "---")
-                rows.append(row)
-            doc.table(["Metric"] + [_short_case(g).replace("_", "\n") for g in chunk], rows,
-                      "Main metrics per sea state, mean ± std over the models: how hard each "
-                      "sea state is for all models. All metrics: case_stats.csv.")
+              "metrics: model_stats.csv, and Appendix B per sea state.", hl)
 
 
-def _across(doc, metric_results, models, colors):
-    doc.section("Across sea states")
+def _case_text(group, data) -> str:
+    """One paragraph on a sea state (LaTeX)."""
+    sc = data["scalars"]
+    models = list(sc)
+    wp = data.get("wave_params") or {}
+    txt = (_tex(f"Case {group}: Hs = ") + _num(wp.get("Hs")) + " m, Te = "
+           + _num(wp.get("Te")) + " s. ")
+    i = _best_index([sc[m].get("nrmse_true_x", np.nan) for m in models], "low")
+    if i is not None:
+        txt += (_tex(f"Best displacement fit: {models[i]} (NRMSE x ")
+                + _num(sc[models[i]]["nrmse_true_x"]) + "). ")
+    pw = [sc[m].get("rel_error_mean_Pabs", np.nan) for m in models]
+    if np.isfinite(pw).any():
+        txt += (r"Mean power error from " + _num(np.nanmin(pw) * 100) + r"\,\% to "
+                + _num(np.nanmax(pw) * 100) + r"\,\% over the models.")
+    return txt
+
+
+def _cases(metric_results, groups):
+    """Sea states with results and time series, in order."""
+    return [g for g, d in metric_results.items() if d["scalars"] and g in groups]
+
+
+def _time_series(doc, metric_results, groups, colors, t_w, t_c):
+    doc.section("Time series")
     doc.paragraph(
-        "How the main metrics vary with the sea state. Grey dots: the value of each sea state; "
-        "colored marker and bar: mean ± std over the sea states."
-    )
+        f"One subsection per sea state: displacement x and velocity {XD} over the valid window, "
+        "a zoom with the paired peaks used by the peak metrics (Section 5), and the Welch spectra.")
+    for group in _cases(metric_results, groups):
+        data = metric_results[group]
+        n = len(doc.lines)
+        try:
+            doc.section(f"Sea state {_short_case(group)}", level=2, clear=False)
+            doc.paragraph(_case_text(group, data), raw=True)
+            doc.figure(_draw_series(groups[group], data, colors, t_w, t_c),
+                       f"{_short_case(group)}: displacement x and velocity {XD}, valid window and "
+                       "zoom with the paired peaks.", height_in=7.6)
+            if data.get("spec_ref") is not None and data.get("spec"):
+                doc.figure(_draw_spec(data, colors),
+                           f"{_short_case(group)}: Welch spectra of x and {XD} "
+                           f"({WELCH_SEGMENT_S:.0f} s segments).", height_in=2.5)
+        except Exception as e:
+            log.error("report: time series of %s failed: %s", group, e)
+            del doc.lines[n:]  # no half-written subsection
+
+
+PHASE_ROWS = [  # (key pattern with {} = x or xdot, label)
+    ("phase_lag_s_{}", "cross-correlation lag [s]"),
+    ("corr_peak_{}", "correlation peak"),
+    ("phase_mean_deg_{}", "Hilbert phase, circular mean [deg]"),
+    ("phase_std_deg_{}", "Hilbert phase, circular std [deg]"),
+]
+
+
+def _phase(doc, metric_results, groups, models, colors, t_w, t_c):
+    doc.section("Phase and lag")
+    doc.paragraph(
+        "Two views of the timing error, + = model lags. The cross-correlation gives one time "
+        "shift for the whole record (lag of the highest correlation) and how alike the shapes are "
+        "once shifted (correlation peak). The Hilbert transform gives the phase difference at "
+        "every instant: its circular mean is the average lag in degrees, its circular std how "
+        "steady the lag is.")
+    for group in _cases(metric_results, groups):
+        data = metric_results[group]
+        sc = data["scalars"]
+        runs = [m for m in models if m in sc]
+        n = len(doc.lines)
+        try:
+            doc.section(f"Sea state {_short_case(group)}", level=2, clear=False)
+            rows, hl = [], set()
+            for var, name in (("x", "x"), ("xdot", XD)):
+                for pattern, lbl in PHASE_ROWS:
+                    key = pattern.format(var)
+                    vals = [sc[m].get(key, np.nan) for m in runs]
+                    i = _best_index(vals, _better_of(key))
+                    if i is not None and len(runs) > 1:
+                        hl.add((len(rows), i + 1))
+                    rows.append([_tex(f"{name}: {lbl}")] + [_num(v) for v in vals])
+            doc.table(["Metric"] + [_run_header(models, m) for m in runs], rows,
+                      f"Phase and lag metrics of {_short_case(group)}. Green: best model per row.", hl)
+            if data.get("corr"):
+                T = _window(groups[group], t_w, t_c)[4]
+                doc.figure(_draw_corr(data, colors, T),
+                           f"{_short_case(group)}: normalised cross-correlation with the reference "
+                           f"(± {CORR_PERIODS} periods; dashed: reference autocorrelation).",
+                           height_in=2.5)
+            if data.get("phase"):
+                draw, h = _draw_phase(data, colors, models)
+                doc.figure(draw, f"{_short_case(group)}: instantaneous (Hilbert) phase difference, "
+                           f"distribution over the valid window minus {PHASE_EDGE_PERIODS} periods "
+                           "at each end; black line: circular mean.", height_in=h)
+        except Exception as e:
+            log.error("report: phase of %s failed: %s", group, e)
+            del doc.lines[n:]
+
+
+def _peaks(doc, metric_results, models, colors):
+    doc.section("Peak errors")
+    doc.paragraph(
+        f"Distribution of the per-peak errors of x and {XD} (crests and troughs) within each sea "
+        "state, in physical units (absolute) and divided by the mean reference peak of the sea "
+        "state (relative). Per model and sea state: line = mean, band = ± std, whiskers = min "
+        "and max. The paired peaks are shown in the zooms of Section 3.")
+    doc.figure(_draw_case_stats(metric_results, models, colors),
+               "Per-peak error statistics within each sea state, per model run (Table 1).", height_in=7.6)
+
+
+def _across_sea_states(doc, metric_results, models, colors):
+    doc.section("Across sea states")
+    if len(metric_results) < 2:
+        doc.paragraph("One sea state only: no comparison across sea states.")
+        return
+    doc.paragraph(
+        "How each model performs over the sea states. Grey dots: the value of each sea state; "
+        "colored marker and bar: mean ± std over the sea states (the values of Table 3).")
     doc.figure(_draw_across(metric_results, models, colors),
                "Main metrics over the sea states, per model run (Table 1).", height_in=7.6)
     if sum(1 for d in metric_results.values() if d.get("wave_params")) >= 2:
@@ -752,59 +909,45 @@ def _across(doc, metric_results, models, colors):
                    height_in=1.0 + 1.9 * len(GRID_METRICS))
 
 
-def _error_stats(doc, metric_results, models, colors):
-    doc.section("Peak errors within each sea state")
+def _across_models(doc, metric_results, models, colors):
+    doc.section("Across models")
     doc.paragraph(
-        f"Distribution of the per-peak errors of x and {XD} (crests and troughs) within each sea "
-        "state, in physical units (absolute) and divided by the mean reference peak of the sea "
-        "state (relative). Per model and sea state: line = mean, band = ± std, whiskers = min and max."
-    )
-    doc.figure(_draw_case_stats(metric_results, models, colors),
-               "Per-peak error statistics within each sea state, per model run (Table 1).", height_in=7.6)
+        "How hard each sea state is for all the models: per sea state, the value of each model "
+        "(colored dots) and the mean ± std over the models (black).")
+    doc.figure(_draw_across_models(metric_results, models, colors),
+               "Main metrics per sea state, over the model runs (Table 1).", height_in=7.6)
+    cases = list(metric_results)
+    for k0 in range(0, len(cases), 5):  # at most 5 sea states per table
+        chunk = cases[k0:k0 + 5]
+        rows = []
+        for key, lbl, _ in SUMMARY_METRICS:
+            row = [_tex(lbl)]
+            for g in chunk:
+                df = pd.DataFrame(list(metric_results[g]["scalars"].values()))
+                row.append(_pm(*_mean_std(df[key])) if key in df else "---")
+            rows.append(row)
+        doc.table(["Metric"] + [_short_case(g).replace("_", "\n") for g in chunk], rows,
+                  "Main metrics per sea state, mean ± std over the models. All metrics: "
+                  "case_stats.csv.")
 
 
-def _case(doc, group, info, data, colors, models_all, t_w, t_c, clear=True):
-    doc.section(f"Sea state {_short_case(group)}", level=2, clear=clear)
-    sc = data["scalars"]
-    models = list(sc)
-    wp = data.get("wave_params") or {}
-    txt = (_tex(f"Case {group}: Hs = ") + _num(wp.get("Hs")) + " m, Te = "
-           + _num(wp.get("Te")) + " s. ")
-    if models:
-        i = _best_index([sc[m].get("nrmse_true_x", np.nan) for m in models], "low")
-        if i is not None:
-            txt += (_tex(f"Best displacement fit: {models[i]} (NRMSE x ")
-                    + _num(sc[models[i]]["nrmse_true_x"]) + "). ")
-        pw = [sc[m].get("rel_error_mean_Pabs", np.nan) for m in models]
-        if np.isfinite(pw).any():
-            txt += (r"Mean power error from " + _num(np.nanmin(pw) * 100) + r"\,\% to "
-                    + _num(np.nanmax(pw) * 100) + r"\,\% over the models. ")
-        lag = [sc[m].get("phase_lag_s_x", np.nan) for m in models]
-        if np.isfinite(lag).any():
-            txt += (r"Lag of x from " + _num(np.nanmin(lag)) + " s to " + _num(np.nanmax(lag))
-                    + r" s ($+$ = model lags).")
-    doc.paragraph(txt, raw=True)
-    ref = info["reference"]
-    t_full = ref.dataset["t"].to_numpy()
-    m = (t_full >= t_full[0] + t_w) & (t_full <= t_full[-1] - t_c)
-    T = _mean_period(ref.dataset["x"].to_numpy()[m], t_full[m])
-    doc.figure(_draw_x(info, data, colors, t_w, t_c),
-               "Displacement x: valid window (top) and zoom with the paired peaks used by the "
-               "peak metrics (bottom).", height_in=5.0)
-    if data.get("spec_ref") is not None and data.get("corr"):
-        doc.figure(_draw_spec_corr(data, colors, T),
-                   f"Welch spectra (top, {WELCH_SEGMENT_S:.0f} s segments) and normalised "
-                   f"cross-correlation with the reference (bottom, ± {CORR_PERIODS} periods; "
-                   "dashed: reference autocorrelation).", height_in=4.8)
-    if data.get("phase"):
-        draw, h = _draw_phase(data, colors, models_all)
-        doc.figure(draw, "Instantaneous (Hilbert) phase difference, distribution over the valid "
-                   f"window minus {PHASE_EDGE_PERIODS} periods at each end; black line: circular "
-                   "mean (+ = model lags).", height_in=h)
-    runs = [m for m in models_all if m in sc]
-    df = pd.DataFrame({"reference": data.get("ref_scalars", {}), **sc})  # rows = metrics
-    df = df[["reference"] + runs]
-    if not df.empty:
+def _appendix_tables(doc, metric_results, groups, models):
+    doc.section("All metrics per sea state")
+    doc.paragraph(
+        "Every scalar metric of each sea state (definitions in Appendix A), as in its "
+        "scalar_<sea state>.csv. The reference column holds the statistics of its power and PTO "
+        "force. Green: best model per row (not for the signal statistics).")
+    first = True
+    for group in metric_results:
+        data = metric_results[group]
+        sc = data["scalars"]
+        if not sc:
+            continue
+        runs = [m for m in models if m in sc]
+        doc.section(f"Sea state {_short_case(group)}", level=2, clear=not first)
+        first = False
+        df = pd.DataFrame({"reference": data.get("ref_scalars", {}), **sc})  # rows = metrics
+        df = df[["reference"] + runs]
         hl = set()
         for r, key in enumerate(df.index):
             if key.startswith(("Pabs_", "fpto_")):
@@ -812,11 +955,9 @@ def _case(doc, group, info, data, colors, models_all, t_w, t_c, clear=True):
             i = _best_index(list(df.loc[key, runs].to_numpy(dtype=float)), _better_of(key))
             if i is not None and len(runs) > 1:
                 hl.add((r, i + 2))
-        doc.table(["Metric", "reference"] + [_run_header(models_all, c) for c in runs],
+        doc.table(["Metric", "reference"] + [_run_header(models, c) for c in runs],
                   [[_tt(k)] + [_num(v) for v in df.loc[k]] for k in df.index],
-                  f"All scalar metrics of {_short_case(group)}: the reference column holds the "
-                  "statistics of its power and PTO force. Green: best model per row (not for the "
-                  "signal statistics). Same values as the scalar CSV of the case.", hl)
+                  f"All scalar metrics of {group}.", hl, stretch=0.9)
 
 
 def _appendix(doc):
@@ -865,24 +1006,13 @@ def _build(doc, metric_results, groups, info):
     _cover(doc, info, metric_results)
     _setup(doc, info, metric_results, models)
     _summary(doc, metric_results, models)
-    if len(metric_results) >= 2:
-        _across(doc, metric_results, models, colors)
-    _error_stats(doc, metric_results, models, colors)
-    doc.section("Results per sea state")
-    doc.paragraph("One section per sea state: displacement, spectra, cross-correlation, phase, "
-                  "and the table of all scalar metrics.")
-    first = True
-    for group, data in metric_results.items():
-        if not data["scalars"] or group not in groups:
-            continue
-        n = len(doc.lines)
-        try:  # the first sea state right after the section text
-            _case(doc, group, groups[group], data, colors, models, t_w, t_c, clear=not first)
-        except Exception as e:
-            log.error("report: section of %s failed: %s", group, e)
-            del doc.lines[n:]  # no half-written section
-        first = False
+    _time_series(doc, metric_results, groups, colors, t_w, t_c)
+    _phase(doc, metric_results, groups, models, colors, t_w, t_c)
+    _peaks(doc, metric_results, models, colors)
+    _across_sea_states(doc, metric_results, models, colors)
+    _across_models(doc, metric_results, models, colors)
     _appendix(doc)
+    _appendix_tables(doc, metric_results, groups, models)
 
 
 # %% COMPILE

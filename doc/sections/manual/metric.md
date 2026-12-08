@@ -93,11 +93,16 @@ One report per `run_metric` run, built from the same results as the CSVs (`sourc
 
 - **Cover**: validated case, metric config, reference, number of sea states and models, date, git commit of the code ("+ local changes" when the code differs from the commit), contents with page numbers.
 - **1 Setup**: what is compared and how (window), table of model runs, table of sea states (Hs, Te, PTO coefficients).
-- **2 Summary**: best and worst model per main metric in words; main metrics per model (mean ± std over the sea states, best highlighted) and per sea state (mean ± std over the models). Runs without valid metrics (NaN in the window, e.g. a diverged simulation) are named.
-- **3 Across sea states** (2 or more sea states): main metrics over the sea states per model; Te × Hs maps of NRMSE x, ẋ and the mean power error.
-- **4 Peak errors within each sea state**: statistics of the per-peak errors, absolute and relative.
-- **5 Results per sea state**: x over the valid window and a zoom with the paired peaks; spectra and cross-correlation; Hilbert phase roses with their circular mean; the table of all scalar metrics, with the reference column (power and force statistics).
+- **2 Summary**: main metrics per model (mean ± std over the sea states, best highlighted). Runs without valid metrics (NaN in the window, e.g. a diverged simulation) are named.
+- **3 Time series**, one subsection per sea state: x and ẋ over the valid window and a zoom with the paired peaks (reference cycles shaded); Welch spectra of x and ẋ.
+- **4 Phase and lag**, one subsection per sea state: table of the phase metrics (cross-correlation lag and peak, Hilbert circular mean and std, x and ẋ); cross-correlation curves; Hilbert phase roses with their circular mean.
+- **5 Peak errors**: statistics of the per-peak errors within each sea state, absolute and relative.
+- **6 Across sea states**: main metrics over the sea states per model; Te × Hs maps of NRMSE x, ẋ and the mean power error. With one sea state, a one-line note.
+- **7 Across models**: per sea state, the main metrics of each model and their mean ± std over the models (figure and table, as `case_stats.csv`).
 - **Appendix A**: every metric, grouped as in the table above, with the aggregated files and the other outputs.
+- **Appendix B**: the table of all scalar metrics per sea state, with the reference column (power and force statistics).
+
+Tables up to 25 rows are floats; longer ones continue over pages.
 
 Main metrics: NRMSE x and ẋ, RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio.
 

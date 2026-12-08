@@ -261,13 +261,13 @@ class SimRun:
                     Plotter._save(fig, save_path, safe, var)
 
     @staticmethod
-    def _draw_peaks(ax, peaks):
-        """Identified x peaks on the x time-series axis (see plot_states)."""
+    def _draw_peaks(ax, peaks, var="x"):
+        """Identified peaks of `var` (x or xdot) on its time-series axis (see plot_states)."""
         colors = {ln.get_label(): ln.get_color() for ln in ax.get_lines()}
-        peaks = {lbl: d for lbl, d in peaks.items() if "x" in d}  # skip failed models
+        peaks = {lbl: d for lbl, d in peaks.items() if var in d}  # skip failed models
         if not peaks:
             return
-        first = next(iter(peaks.values()))["x"]
+        first = next(iter(peaks.values()))[var]
         # reference cycles: every other cycle shaded (distinct from the grid)
         t0 = first["crest"]["t0"]
         for i in range(0, len(t0) - 1, 2):
@@ -286,7 +286,7 @@ class SimRun:
                 label=f"ref {side}s",
             )
             for label, d in peaks.items():
-                pm = d["x"][side]
+                pm = d[var][side]
                 ax.scatter(
                     pm["t_sim"],
                     pm["y_sim"],
