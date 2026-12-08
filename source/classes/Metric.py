@@ -21,17 +21,19 @@ from source.classes.Plotter import Plotter
 # Name:            Metric.py
 # Description:     Hardcoded metric set for WEC model validation.
 #
-# Scalar metrics (per case: scalar_{group}.csv, rows=models, cols=metrics),
-# signals x and xdot unless stated:
+# Scalar metrics (per case: scalar_{group}.csv, rows = reference + models,
+# cols = metrics), signals x and xdot unless stated:
 #   rmse / nrmse_range / nrmse_true
-#   dist_mean_error (offset) / dist_std / dist_min_error / dist_max_error of
-#   the point error y_sim - y_ref
+#   offset: mean of the point error y_sim - y_ref
 #   peak_{side}_error_{mean|std|min|max}: per-peak error e_i = p_sim,i - p_ref,i
-#   peak_{side}_rel_error_{mean|std|min|max}: relative error e_i / p_ref,i
-#   (side crest / trough, paired peaks per reference cycle, _paired_peaks)
+#   peak_{side}_rel_error_{mean|std|min|max}: the same divided by the mean
+#   reference peak of the case (side crest / trough, paired peaks per
+#   reference cycle, _paired_peaks)
 #   phase_mean_deg / phase_std_deg (Hilbert, circular statistics)
 #   phase_lag_s / corr_peak (cross-correlation)
 #   rel_error_mean_Pabs (signed, + = over-prediction)
+#   {Pabs|fpto}_{mean|std|min|max}: statistics of the signal itself, for each
+#   model and for the reference (row "reference", its only values)
 #   time_ratio
 #
 # 1D CSVs per case:
@@ -43,8 +45,9 @@ from source.classes.Plotter import Plotter
 #                             + {model}_error (one row per reference cycle peak;
 #                             t = cycle start, *_t = peak time)
 #
-# Summary CSVs: model_stats.csv (rows=models, statistics over the cases) and
-# case_stats.csv (rows=cases, statistics over the models), cols={metric}_{mean|std}
+# Summary CSVs: model_stats.csv (rows=models and reference, statistics over the
+# cases) and case_stats.csv (rows=cases, statistics over the models),
+# cols={metric}_{mean|std}
 #
 # Plots (plot_all, always all): cross-correlation, phase rose, spectra,
 # scalar / stat plots of _DEFAULT_METRICS, Te x Hs grid maps (2+ cases), and
@@ -86,6 +89,9 @@ _DEFAULT_METRICS = [
 
 # statistics of the error vectors within a case (absolute and relative peaks)
 _STATS = ("mean", "std", "min", "max")
+
+# PTO signals described by their own statistics (model and reference)
+SIGNAL_STATS = ("Pabs", "fpto")
 
 
 # %% HELPERS
@@ -191,17 +197,32 @@ def _vec_stats(v: np.ndarray) -> dict:
 
 def _peak_scalars(pairs: dict, tag: str) -> dict:
     """Statistics (mean, std, min, max) of the per-peak errors
-    e_i = p_sim,i - p_ref,i and of the relative errors e_i / p_ref,i
-    (peaks with p_ref,i = 0 left out of the relative ones). NaN when there
-    is no complete reference cycle."""
+    e_i = p_sim,i - p_ref,i, absolute and relative: divided by the mean
+    reference peak of the case (one scale per record, as NRMSE, so small
+    ripples do not blow up the relative values). NaN when there is no
+    complete reference cycle."""
     m = {}
     for side, pk in pairs.items():
         p_ref, p_sim = pk["ref"], pk["sim"]
         e = p_sim - p_ref
-        nz = p_ref > 0
-        for kind, v in (("error", e), ("rel_error", e[nz] / p_ref[nz])):
-            for st, val in _vec_stats(v).items():
-                m[f"peak_{side}_{kind}_{st}_{tag}"] = val
+        scale = float(np.mean(p_ref)) if p_ref.size else np.nan
+        for st, val in _vec_stats(e).items():
+            m[f"peak_{side}_error_{st}_{tag}"] = val
+            m[f"peak_{side}_rel_error_{st}_{tag}"] = val / scale if scale > 0 else np.nan
+    return m
+
+
+def _signal_stats(obj, t_s: float, t_e: float) -> dict:
+    """mean, std (population), min, max of the PTO signals (SIGNAL_STATS) of
+    one run over the valid window, on its own samples. NaN without PTO
+    column; NaN when the run has NaN in the window (diverged)."""
+    t = obj.dataset["t"].to_numpy()
+    k = (t >= t_s) & (t <= t_e)
+    m = {}
+    for col in SIGNAL_STATS:
+        v = obj.dataset[col].to_numpy()[k] if col in obj.dataset.columns else np.array([])
+        for st, val in _vec_stats(v).items():
+            m[f"{col}_{st}"] = val
     return m
 
 
@@ -274,13 +295,12 @@ def _compute_scalars(simrun, ref, t_s: float, t_e: float) -> dict:
     # run_validate and stored in the simrun CSV
     m["time_ratio"] = float(_column(simrun.dataset, "time_ratio")[0])
 
-    # point error distribution (mean = offset / bias)
+    # offset: mean point error (bias)
     for tag, ys, yr in [("x", x_sim, x_ref), ("xdot", xdot_sim, xdot_ref)]:
-        err = ys - yr
-        m[f"dist_mean_error_{tag}"] = float(np.mean(err))
-        m[f"dist_std_{tag}"] = float(np.std(err))
-        m[f"dist_min_error_{tag}"] = float(np.min(err))
-        m[f"dist_max_error_{tag}"] = float(np.max(err))
+        m[f"offset_{tag}"] = float(np.mean(ys - yr))
+
+    # statistics of the PTO signals themselves (own samples, valid window)
+    m.update(_signal_stats(simrun, t_s, t_e))
 
     # cross-correlation scalars
     for tag, ys, yr in [("x", x_sim, x_ref), ("xdot", xdot_sim, xdot_ref)]:
@@ -423,6 +443,8 @@ class Metric:
 
             results[group] = {
                 "scalars": scalars,
+                # statistics of the reference PTO signals (row "reference")
+                "ref_scalars": _signal_stats(ref, t_s, t_e),
                 "corr": corr_data,
                 "corr_ref": corr_ref,
                 "phase": phase_data,
@@ -454,12 +476,15 @@ class Metric:
             # per-case scalar CSV
             if data["scalars"]:
                 try:
-                    df = pd.DataFrame(data["scalars"]).T
+                    rows = {"reference": data.get("ref_scalars", {}), **data["scalars"]}
+                    df = pd.DataFrame(rows).T
                     df.index.name = "model"
                     df.to_csv(metric_dir / f"scalar_{sg}.csv")
                     log.info("Saved: scalar_%s.csv", sg)
                 except Exception as e:
                     log.error("Could not save scalar CSV for %s: %s", group, e)
+                # reference first in model_stats (its PTO signal statistics)
+                all_scalars.setdefault("reference", []).append(data.get("ref_scalars", {}))
                 for label, vals in data["scalars"].items():
                     all_scalars.setdefault(label, []).append(vals)
                 case_rows.append(
@@ -666,13 +691,10 @@ class Metric:
         Statistics of the error vectors WITHIN each case (physical units):
         one subplot per error vector, x axis = cases, one bar per model:
         mean line, +-std band, min/max whiskers (as plot_stat, which shows the
-        statistics ACROSS cases). Vectors: point-by-point error sim - ref of x
-        and xdot, per-peak errors (crest, trough) of x and xdot, absolute and
-        relative (e_i / p_ref,i).
+        statistics ACROSS cases). Vectors: per-peak errors (crest, trough) of x
+        and xdot, absolute and relative (divided by the mean reference peak).
         """
         specs = [
-            ("x error", "dist_{}_x", "m"),
-            ("xdot error", "dist_{}_xdot", "m/s"),
             ("x crest peak error", "peak_crest_error_{}_x", "m"),
             ("x trough peak error", "peak_trough_error_{}_x", "m"),
             ("xdot crest peak error", "peak_crest_error_{}_xdot", "m/s"),
@@ -682,17 +704,6 @@ class Metric:
             ("xdot crest peak relative error", "peak_crest_rel_error_{}_xdot", "-"),
             ("xdot trough peak relative error", "peak_trough_rel_error_{}_xdot", "-"),
         ]
-
-        # dist_* keys: mean -> dist_mean_error, std -> dist_std, min/max -> dist_min_error/dist_max_error
-        def _key(pattern, stat):
-            if pattern.startswith("dist_"):
-                stat = {
-                    "mean": "mean_error",
-                    "std": "std",
-                    "min": "min_error",
-                    "max": "max_error",
-                }[stat]
-            return pattern.format(stat)
 
         groups = list(metric_results.keys())
         models = sorted({l for d in metric_results.values() for l in d["scalars"]})
@@ -721,7 +732,7 @@ class Metric:
                 for j, g in enumerate(groups):
                     sc = metric_results[g]["scalars"].get(model, {})
                     mean, std, mn, mx = (
-                        sc.get(_key(pattern, st), np.nan)
+                        sc.get(pattern.format(st), np.nan)
                         for st in ("mean", "std", "min", "max")
                     )
                     if not np.isfinite(mean):

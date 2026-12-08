@@ -76,7 +76,7 @@ out/validated_case/<validated_case>/
 ├── <name>.json           ← copy of the metric config used
 ├── metric.log            ← this script's log (appended)
 ├── metric/
-│   ├── scalar_<group>.csv        ← scalar metrics per case (rows = models)
+│   ├── scalar_<group>.csv        ← scalar metrics per case (rows = reference + models)
 │   ├── cross_corr_<group>.csv    ← cross-correlation vs lag
 │   ├── inst_phase_<group>.csv    ← instantaneous phase difference vs time
 │   ├── peaks_<group>.csv         ← paired peaks, one row per reference cycle peak

@@ -10,28 +10,30 @@ The scalar metrics are computed on the coarser of the model and reference time g
 
 ## Scalar metrics
 
-`{tag}` is `x` or `xdot` unless noted: the displacement and velocity of the body. `{side}` is `crest` or `trough` (see [Peak metrics](#peak-metrics)). `{stat}` is `mean`, `std`, `min` or `max`. All std are population std (over the samples or peaks of the case).
+Saved per case to `metric/scalar_<group>.csv`: one row per model, plus a first row `reference` that holds only the statistics of the reference power and PTO force, for comparison.
 
-| Group | Metric key | Formula / Definition | Unit |
-|---|---|---|---|
-| Fit | `rmse_{tag}` | \(\sqrt{\overline{(y_{sim} - y_{ref})^2}}\) | same as signal |
-| | `nrmse_range_{tag}` | `RMSE / (max−min)` of the reference | — |
-| | `nrmse_true_{tag}` | `RMSE / RMS(ref)` | — |
-| Point error | `dist_mean_error_{tag}` | `mean(sim − ref)`: signed bias (offset) | same as signal |
-| | `dist_std_{tag}` | `std(sim − ref)` | same as signal |
-| | `dist_min_error_{tag}`, `dist_max_error_{tag}` | `min(sim − ref)`, `max(sim − ref)` | same as signal |
-| Peaks, absolute | `peak_{side}_error_{stat}_{tag}` | statistics of the per-peak errors \(e_i = p_{sim,i} - p_{ref,i}\) | same as signal |
-| Peaks, relative | `peak_{side}_rel_error_{stat}_{tag}` | statistics of \(e_i / p_{ref,i}\) | — |
-| Phase (Hilbert) | `phase_mean_deg_{tag}` | circular mean of the instantaneous phase difference, positive = model lags | deg |
-| | `phase_std_deg_{tag}` | circular std of the instantaneous phase difference | deg |
-| Phase (cross-correlation) | `phase_lag_s_{tag}` | lag at the peak of the cross-correlation of sim and ref, positive = model lags | s |
-| | `corr_peak_{tag}` | peak cross-correlation coefficient (−1 to 1) | — |
-| Power | `rel_error_mean_Pabs` | `(mean(P_sim) − mean(P_ref)) / |mean(P_ref)|`, signed: + = over-prediction. `Pabs` \(= -f_{pto}\,\dot x = P_d + P_s\) of each run, signed means (it can be negative) | — |
-| Cost | `time_ratio` | `physical_duration / wall_clock_time`: solver speed relative to real time | — |
+`{tag}` is `x` (displacement, m) or `xdot` (velocity, m/s). `{side}` is `crest` or `trough` (see [Peak metrics](#peak-metrics)). `{stat}` is `mean`, `std`, `min` or `max`. Std within a sea state are population std (over the samples or peaks of the case).
 
-Min and max are not given for the phase: they are not defined for a circular quantity.
+| Group | Metric key | Definition | Unit | Count |
+|---|---|---|---|---|
+| Fit | `rmse_{tag}` | \(\sqrt{\overline{(y_{sim} - y_{ref})^2}}\) | signal unit | 2 |
+| | `nrmse_true_{tag}` | `RMSE / RMS(y_ref)` | — | 2 |
+| | `nrmse_range_{tag}` | `RMSE / (max − min)(y_ref)` | — | 2 |
+| Offset | `offset_{tag}` | `mean(y_sim − y_ref)`: signed bias | signal unit | 2 |
+| Peaks, absolute | `peak_{side}_error_{stat}_{tag}` | statistics of the per-peak errors \(e_i = p_{sim,i} - p_{ref,i}\) | signal unit | 4 × 2 × 2 = 16 |
+| Peaks, relative | `peak_{side}_rel_error_{stat}_{tag}` | the absolute statistic divided by the mean reference peak \(\overline{p_{ref}}\) of the case | — | 16 |
+| Phase, Hilbert | `phase_mean_deg_{tag}` | circular mean of the instantaneous phase difference, + = model lags | deg | 2 |
+| | `phase_std_deg_{tag}` | circular std of the instantaneous phase difference | deg | 2 |
+| Phase, cross-correlation | `phase_lag_s_{tag}` | one time shift for the whole record: the lag where the normalised cross-correlation of model and reference is highest, + = model lags | s | 2 |
+| | `corr_peak_{tag}` | the value of that highest point of the correlation curve (−1 to 1); "peak" of the correlation curve, not a wave peak | — | 2 |
+| Power | `rel_error_mean_Pabs` | `(mean P_sim − mean P_ref) / |mean P_ref|`, signed: + = over-prediction. `Pabs` \(= -f_{pto}\,\dot x = P_d + P_s\) of each run, signed means | — | 1 |
+| | `Pabs_{stat}` | statistics of the absorbed power signal itself (model; and the `reference` row) | W | 4 |
+| PTO force | `fpto_{stat}` | statistics of the PTO force signal itself (model; and the `reference` row) | N | 4 |
+| Cost | `time_ratio` | `physical_duration / wall_clock_time`: solver speed relative to real time | — | 1 |
 
-Saved per case to `metric/scalar_<group>.csv`, rows = models.
+58 metrics per model and sea state. Min and max are not given for the phase: they are not defined for a circular quantity.
+
+The signal statistics (`Pabs_{stat}`, `fpto_{stat}`) use each run's own samples in the valid window; the errors use the comparison grid. There is no relative error on the mean PTO force: the mean force is close to zero (about 8 % of its std in test 0), so such a ratio would be unstable. There are no peak metrics for the power and the force.
 
 ---
 
@@ -42,9 +44,9 @@ Peaks are compared one by one. The reference signal is split into cycles between
 - **crest**: \(\max(y - \bar{y})\)
 - **trough**: \(-\min(y - \bar{y})\) (positive magnitude)
 
-Cycle \(i\) gives one pair per side and one error \(e_i = p_{sim,i} - p_{ref,i}\): a vector of per-peak errors per case, saved in `peaks_<group>.csv`. The scalars are the mean, std, min and max of \(e_i\) (absolute, in the signal unit) and of \(e_i / p_{ref,i}\) (relative). All models use the same reference cycles (computed on the reference grid).
+Cycle \(i\) gives one pair per side and one error \(e_i = p_{sim,i} - p_{ref,i}\): a vector of per-peak errors per case, saved in `peaks_<group>.csv`. The scalars are the mean, std, min and max of \(e_i\) (absolute, in the signal unit), and the same four divided by the mean reference peak height \(\overline{p_{ref}}\) of the case (relative). All models use the same reference cycles (computed on the reference grid).
 
-The relative error weighs every peak equally, so the small ripples of irregular seas (small \(p_{ref,i}\)) can give large relative errors, mostly visible in the relative min and max; the absolute statistics are not affected. Peaks with \(p_{ref,i} = 0\) are left out of the relative statistics.
+The relative statistics use one scale per record, as NRMSE does: dividing each error by its own peak \(p_{ref,i}\) would make the small ripples of irregular seas explode. The relative mean is the relative bias of the peak heights.
 
 The model peak is assumed to stay in the reference cycle window, i.e. a phase lag small against the period (check `phase_lag_s`).
 
@@ -63,7 +65,7 @@ Always plotted by [run_metric](run_metric.md#plots):
 | `metric_scalar` | bars per sea state and model, for the scalar metrics below |
 | `metric_stat` | statistics **across sea states** per model (as in `model_stats.csv`): mean, ±std, min/max |
 | `metric_grid_<metric>` | Te × Hs map per scalar metric, one subplot per model (only with 2 or more cases) |
-| `metric_stat_case` | statistics of the error vectors **within each case**: one subplot per vector (point-by-point error of x and ẋ; per-peak error of x and ẋ, crest and trough, absolute and relative), cases on the x axis, per model: mean, ±std, min/max, in physical units |
+| `metric_stat_case` | statistics of the per-peak errors **within each case**: one subplot per vector (x and ẋ, crest and trough, absolute and relative), cases on the x axis, per model: mean, ±std, min/max |
 | `metric_cross_corr` | cross-correlation vs lag per case |
 | `metric_phase_rose` | phase lag rose |
 | `metric_spectrum` | Welch spectra of x and ẋ per case (see [Spectra](#spectra)) |
@@ -85,17 +87,17 @@ The other metrics are in the CSVs only.
 
 ## PDF report (`metric/report.pdf`)
 
-One report per `run_metric` run, built from the same results as the CSVs and figures (`source/classes/MetricReport.py`, matplotlib `PdfPages`):
+One report per `run_metric` run, built from the same results as the CSVs (`source/classes/MetricReport.py`, matplotlib `PdfPages`). A4 portrait pages laid out as a document: running header, page numbers, numbered sections, figures and tables with captions. The figures are drawn at page size, with the model runs numbered as in Table 1.
 
-1. **Title page**: validated case, metric config, reference, cases, models, time window, date and git commit of the code (with "+ local changes" when the code differs from the commit).
-2. **Summary per model**: mean ± std over the cases of the main metrics (NRMSE x and ẋ, RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio). Best model per column highlighted: smallest NRMSE / RMSE, closest to 0 for signed errors, largest correlation and time ratio.
-3. **Summary per case**: the same metrics, mean ± std over the models.
-4. **Across cases** (2 or more cases): statistics of the summary metrics over the cases, Te × Hs maps of NRMSE x, ẋ and the mean power error.
-5. **Error statistics within each case**, cross-correlation and phase rose (all cases).
-6. **Per case**: x over the valid window, a zoom on 6 reference periods with the paired peaks, Welch spectra of x and ẋ; then the table of all scalar metrics (best model per row highlighted).
-7. **Appendix**: metric definitions.
+- **Cover**: validated case, metric config, reference, number of sea states and models, date, git commit of the code ("+ local changes" when the code differs from the commit), contents with page numbers.
+- **1 Setup**: what is compared and how (window), table of model runs, table of sea states (Hs, Te, PTO coefficients).
+- **2 Summary**: best and worst model per main metric in words; main metrics per model (mean ± std over the sea states, best highlighted) and per sea state (mean ± std over the models). Runs without valid metrics (NaN in the window, e.g. a diverged simulation) are named.
+- **3 Across sea states** (2 or more sea states): main metrics over the sea states per model; Te × Hs maps of NRMSE x, ẋ and the mean power error.
+- **4 Peak errors within each sea state**: statistics of the per-peak errors, absolute and relative.
+- **5 Results per sea state**: x over the valid window and a zoom with the paired peaks; spectra and cross-correlation; Hilbert phase roses with their circular mean; the table of all scalar metrics, with the reference column (power and force statistics).
+- **Appendix A**: every metric, grouped as in the table above, with the aggregated files and the other outputs.
 
-The layout is a first version, to be refined on test runs.
+Main metrics: NRMSE x and ẋ, RMSE x, offset x, crest and trough relative errors of x, Hilbert phase of x, correlation peak of x, mean power error, time ratio.
 
 ---
 
@@ -105,7 +107,7 @@ After all cases are computed, every scalar metric above is aggregated twice:
 
 | File | Rows | Statistics of each metric over |
 |---|---|---|
-| `metric/model_stats.csv` | models | the cases: how a model performs over the sea states |
+| `metric/model_stats.csv` | reference and models | the cases: how a model performs over the sea states (the reference row: its power and force statistics) |
 | `metric/case_stats.csv` | cases | the models: how hard a sea state is for all models |
 
 Two columns per metric key: `{metric}_mean` and `{metric}_std` (sample std, NaN for a single case or model). Example columns: `nrmse_true_x_mean`, `nrmse_true_x_std`, `rel_error_mean_Pabs_mean`, …
@@ -131,7 +133,7 @@ Welch power spectral density of x and ẋ for the reference and each model, on t
 
 ## Notes
 
-**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x and ẋ here.
+**`nrmse_range` vs `nrmse_true`**: the plots use the true-normalised NRMSE (RMS of the reference), less sensitive to the case than the range (a single extreme sets the range). It is large only when the reference RMS is small, which does not happen for x and ẋ here. NRMSE does not explode on small values: it divides one record-wide error by one record-wide scale.
 
 **`time_ratio`**: values > 1 mean the solver runs faster than real time. Read from the `time_ratio` column written by `run_validate`.
 

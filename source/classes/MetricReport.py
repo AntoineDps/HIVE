@@ -63,7 +63,7 @@ SUMMARY_METRICS = [
     ("nrmse_true_x", "NRMSE x", "low"),
     ("nrmse_true_xdot", f"NRMSE {XD}", "low"),
     ("rmse_x", "RMSE x [m]", "low"),
-    ("dist_mean_error_x", "offset x [m]", "abs"),
+    ("offset_x", "offset x [m]", "abs"),
     ("peak_crest_rel_error_mean_x", "crest x, relative error", "abs"),
     ("peak_trough_rel_error_mean_x", "trough x, relative error", "abs"),
     ("phase_mean_deg_x", "phase x [deg]", "abs"),
@@ -82,23 +82,56 @@ GRID_METRICS = [
 ZOOM_PERIODS = 6  # zoom window of the per-case x figure [reference periods]
 CORR_PERIODS = 5  # cross-correlation lag window [reference periods]
 
-DEFINITIONS = [
-    ("Signals", f"x displacement [m], {XD} velocity [m/s]. Error = model − reference, on the coarser of the two time grids, within the valid window (warm-up and causal end cut)."),
-    ("rmse_{tag}", "√mean((y_sim − y_ref)²), in the signal unit."),
-    ("nrmse_true_{tag}", "RMSE / RMS(y_ref)."),
-    ("nrmse_range_{tag}", "RMSE / (max − min)(y_ref)."),
-    ("dist_*_{tag}", "Point error y_sim − y_ref: mean (offset, bias), std, min, max."),
-    ("peak_{side}_error_*", "Reference cycles between zero up-crossings of y_ref − mean(y_ref). In each cycle: crest = max(y − mean), trough = −min(y − mean), each run about its own mean. Per-peak error e_i = p_sim,i − p_ref,i: mean, std, min, max."),
-    ("peak_{side}_rel_error_*", "e_i / p_ref,i: mean, std, min, max. Small ripples (small p_ref,i) can give large relative min and max."),
-    ("phase_mean_deg_{tag}", "Circular mean of the Hilbert instantaneous phase difference, + = model lags; 2 reference periods cut at each end of the record."),
-    ("phase_std_deg_{tag}", "Circular std of the same phase difference."),
-    ("phase_lag_s_{tag}", "Lag [s] of the peak of the normalised cross-correlation, + = model lags."),
-    ("corr_peak_{tag}", "Value of that peak (−1 to 1)."),
-    ("rel_error_mean_Pabs", "(mean P_sim − mean P_ref) / |mean P_ref|, signed: + = over-prediction of the absorbed power."),
-    ("time_ratio", "Simulated time / wall-clock time (> 1: faster than real time)."),
-    ("Spectra", f"Welch power spectral density, Hann window, {WELCH_SEGMENT_S:.0f} s segments, 50 % overlap, one-sided, on ω."),
-    ("model_stats.csv", "Per model: mean and sample std of each metric over the cases."),
-    ("case_stats.csv", "Per case: mean and sample std of each metric over the models."),
+# metric catalogue (appendix): (group, count, [(key, definition)])
+CATALOGUE_MODEL = [
+    ("Fit", "6", [
+        ("rmse_{tag}", "√mean((y_sim − y_ref)²), in the signal unit (m, m/s)."),
+        ("nrmse_true_{tag}", "RMSE / RMS(y_ref): the error relative to the size of the signal."),
+        ("nrmse_range_{tag}", "RMSE / (max − min)(y_ref)."),
+    ]),
+    ("Offset", "2", [
+        ("offset_{tag}", "mean(y_sim − y_ref): bias of the model, in the signal unit."),
+    ]),
+    ("Peaks, absolute", "16 = 4 statistics × 2 sides × 2 signals", [
+        ("peak_{side}_error_{stat}_{tag}",
+         "The reference record is cut into cycles at the zero up-crossings of y_ref − mean(y_ref). "
+         "In each cycle: crest = max(y − mean y), trough = −min(y − mean y), each run about its own "
+         "mean (heights, not offsets). Per-peak error e_i = p_sim,i − p_ref,i; {stat} = mean, std, "
+         "min, max of the e_i of the sea state, in the signal unit."),
+    ]),
+    ("Peaks, relative", "16", [
+        ("peak_{side}_rel_error_{stat}_{tag}",
+         "The absolute statistic divided by the mean reference peak height of the sea state "
+         "(one scale per record, as NRMSE: small ripples do not blow it up). mean = relative "
+         "bias of the peak heights."),
+    ]),
+    ("Phase, Hilbert", "4", [
+        ("phase_mean_deg_{tag}",
+         "Circular mean of the instantaneous phase difference φ_ref − φ_sim (Hilbert transform), "
+         f"in degrees, + = model lags; {PHASE_EDGE_PERIODS} reference periods cut at each end of the record."),
+        ("phase_std_deg_{tag}", "Circular std of the same phase difference: how steady the lag is over time."),
+    ]),
+    ("Phase, cross-correlation", "4", [
+        ("phase_lag_s_{tag}",
+         "One time shift for the whole record [s]: the lag where the normalised cross-correlation "
+         "of model and reference is highest, + = model lags."),
+        ("corr_peak_{tag}",
+         "The value of that highest point of the correlation curve (−1 to 1; 1 = same shape once "
+         "shifted). 'Peak' of the correlation curve, not a wave peak."),
+    ]),
+    ("Power", "5", [
+        ("rel_error_mean_Pabs",
+         "(mean P_sim − mean P_ref) / |mean P_ref|, signed: + = over-prediction of the absorbed power."),
+        ("Pabs_{stat}", f"mean, std, min, max of the absorbed power signal Pabs = −fpto {XD} itself [W]."),
+    ]),
+    ("PTO force", "4", [
+        ("fpto_{stat}",
+         "mean, std, min, max of the PTO force signal itself [N]. No relative error on its mean: "
+         "the mean force is close to 0 (about 8 % of its std)."),
+    ]),
+    ("Cost", "1", [
+        ("time_ratio", "Simulated time / wall-clock time (> 1: faster than real time)."),
+    ]),
 ]
 
 
@@ -253,7 +286,8 @@ class _Doc:
         self.headings.append((level, text, self.page))
 
     def paragraph(self, text: str, size: float = BODY_PT, bullet: bool = False,
-                  italic: bool = False, indent_in: float = 0.0):
+                  italic: bool = False, indent_in: float = 0.0, bold: bool = False,
+                  mono: bool = False):
         width = _chars(size, TEXT_W_IN - indent_in)
         lines = []
         for para in text.split("\n"):
@@ -267,7 +301,9 @@ class _Doc:
             self.ensure(lh)
             self.y -= lh
             self.fig.text(x, self.y, ln, fontsize=size, va="baseline",
-                          style="italic" if italic else "normal")
+                          style="italic" if italic else "normal",
+                          weight="bold" if bold else "normal",
+                          family="monospace" if mono else None)
         self.y -= lh * 0.45
 
     def _caption(self, text: str, y_top: float) -> float:
@@ -517,8 +553,6 @@ def _draw_across(metric_results, models, colors):
 
 # error vectors within a case: (title, key pattern with {} = statistic, unit)
 CASE_STATS = [
-    ("x error", "dist_{}_x", "m"),
-    (f"{XD} error", "dist_{}_xdot", "m/s"),
     ("x crest peak error", "peak_crest_error_{}_x", "m"),
     ("x trough peak error", "peak_trough_error_{}_x", "m"),
     (f"{XD} crest peak error", "peak_crest_error_{}_xdot", "m/s"),
@@ -528,7 +562,6 @@ CASE_STATS = [
     (f"{XD} crest peak, relative error", "peak_crest_rel_error_{}_xdot", "-"),
     (f"{XD} trough peak, relative error", "peak_trough_rel_error_{}_xdot", "-"),
 ]
-_DIST_STAT = {"mean": "mean_error", "std": "std", "min": "min_error", "max": "max_error"}
 
 
 def _draw_case_stats(metric_results, models, colors):
@@ -537,10 +570,10 @@ def _draw_case_stats(metric_results, models, colors):
     groups = list(metric_results)
 
     def key(pattern, stat):
-        return pattern.format(_DIST_STAT[stat] if pattern.startswith("dist_") else stat)
+        return pattern.format(stat)
 
     def draw(fig, rect):
-        gs = _grid(fig, rect, 5, 2, left_in=0.55, bottom_in=0.45, top_in=0.5, hspace=0.65, wspace=0.3)
+        gs = _grid(fig, rect, 4, 2, left_in=0.55, bottom_in=0.45, top_in=0.5, hspace=0.6, wspace=0.3)
         width = 0.8 / max(len(models), 1)
         for i, (title, pattern, unit) in enumerate(CASE_STATS):
             ax = fig.add_subplot(gs[i // 2, i % 2])
@@ -755,15 +788,14 @@ def _across(doc, metric_results, models, colors):
 
 
 def _error_stats(doc, metric_results, models, colors):
-    doc.heading("Error statistics within each sea state", new_page=True)
+    doc.heading("Peak errors within each sea state", new_page=True)
     doc.paragraph(
-        "Distribution of the error vectors within each sea state, in physical units (absolute) "
-        f"and as a fraction of the reference peak (relative): point-by-point error of x and {XD}, and "
-        "per-peak error of the crests and troughs. Per model and sea state: line = mean, "
-        "band = ± std, whiskers = min and max."
+        f"Distribution of the per-peak errors of x and {XD} (crests and troughs) within each sea "
+        "state, in physical units (absolute) and divided by the mean reference peak of the sea "
+        "state (relative). Per model and sea state: line = mean, band = ± std, whiskers = min and max."
     )
     doc.figure(_draw_case_stats(metric_results, models, colors),
-               "Error statistics within each sea state, per model run (Table 1).", height_in=8.2)
+               "Per-peak error statistics within each sea state, per model run (Table 1).", height_in=7.0)
 
 
 def _case(doc, group, info, data, colors, models_all, t_w, t_c, new_page=True):
@@ -801,28 +833,62 @@ def _case(doc, group, info, data, colors, models_all, t_w, t_c, new_page=True):
         doc.figure(draw, "Instantaneous (Hilbert) phase difference, distribution over the valid "
                    f"window minus {PHASE_EDGE_PERIODS} periods at each end; black line: circular "
                    "mean (+ = model lags).", height_in=h)
-    df = pd.DataFrame(sc)  # rows = metrics, cols = models (run order)
-    df = df[[m for m in models_all if m in df.columns]]
+    runs = [m for m in models_all if m in sc]
+    df = pd.DataFrame({"reference": data.get("ref_scalars", {}), **sc})  # rows = metrics
+    df = df[["reference"] + runs]
     if not df.empty:
         hl = set()
         for r, key in enumerate(df.index):
-            i = _best_index(list(df.loc[key].to_numpy(dtype=float)), _better_of(key))
-            if i is not None and df.shape[1] > 1:
-                hl.add((r, i + 1))
-        doc.table(["Metric"] + [_run_header(models_all, c) for c in df.columns],
+            if key.startswith(("Pabs_", "fpto_")):
+                continue  # signal statistics: compared with the reference, no "best"
+            i = _best_index(list(df.loc[key, runs].to_numpy(dtype=float)), _better_of(key))
+            if i is not None and len(runs) > 1:
+                hl.add((r, i + 2))
+        doc.table(["Metric", "reference"] + [_run_header(models_all, c) for c in runs],
                   [[k] + [_fmt(v) for v in df.loc[k]] for k in df.index],
-                  f"All scalar metrics of {_short_case(group)} (green: best model per row; "
-                  "same values as the scalar CSV of the case).", hl, size=6.5, label_frac=0.3)
+                  f"All scalar metrics of {_short_case(group)}: the reference column holds the "
+                  "statistics of its power and PTO force. Green: best model per row (not for the "
+                  "signal statistics). Same values as the scalar CSV of the case.",
+                  hl, size=6.5, label_frac=0.28)
 
 
 def _appendix(doc):
-    doc.heading("Appendix A   Metric definitions", numbered=False, new_page=True)
-    doc.paragraph("{tag}: x or xdot. {side}: crest or trough. All std within a sea state are "
-                  "population std; across sea states or models, sample std.")
-    for k, v in DEFINITIONS:
-        doc.paragraph(f"{k}", size=9)
-        doc.y += _pt(9) * 0.6
-        doc.paragraph(v, size=9, indent_in=0.3)
+    doc.heading("Appendix A   Metrics", numbered=False, new_page=True)
+    doc.paragraph(
+        "{tag}: x (displacement, m) or xdot (velocity, m/s). {side}: crest or trough. {stat}: "
+        "mean, std, min, max. Every metric is computed on the valid window (warm-up and causal "
+        "end cut), the errors on the coarser of the model and reference time grids. Std within a "
+        "sea state: population std; across sea states or models: sample std.", size=9)
+
+    def _group(title, count, items):
+        doc.paragraph(f"{title}  ({count})", size=9.5, bold=True)
+        doc.y += _pt(9.5) * 0.5
+        for k, v in items:
+            doc.paragraph(k, size=8.5, indent_in=0.2, mono=True)
+            doc.y += _pt(8.5) * 0.7
+            doc.paragraph(v, size=8.5, indent_in=0.5)
+
+    doc.heading("Per model and sea state  (scalar_<sea state>.csv, 58 per model)", level=2, numbered=False)
+    for title, count, items in CATALOGUE_MODEL:
+        _group(title, count, items)
+    doc.paragraph("The row 'reference' of the CSV holds the Pabs_{stat} and fpto_{stat} of the "
+                  "reference, for comparison.", size=8.5, italic=True)
+    doc.heading("Per model across sea states  (model_stats.csv)", level=2, numbered=False)
+    doc.paragraph("For every metric above: {metric}_mean and {metric}_std over the sea states "
+                  "(116 columns). Rows: the models, and the reference (its power and force "
+                  "statistics).", size=9)
+    doc.heading("Per sea state across models  (case_stats.csv)", level=2, numbered=False)
+    doc.paragraph("For every metric above: {metric}_mean and {metric}_std over the models of the "
+                  "sea state: how hard each sea state is for all models. Rows: the sea states.", size=9)
+    doc.heading("Other outputs per sea state", level=2, numbered=False)
+    for k, v in [
+        ("cross_corr_<sea state>.csv", "normalised cross-correlation vs lag, with the reference autocorrelation"),
+        ("inst_phase_<sea state>.csv", "instantaneous phase difference vs time"),
+        ("peaks_<sea state>.csv", "every paired peak: cycle start, peak times, heights, error"),
+        ("spectrum_<sea state>.csv",
+         f"Welch spectra of x and {XD} (Hann window, {WELCH_SEGMENT_S:.0f} s segments, 50 % overlap)"),
+    ]:
+        doc.paragraph(f"{k}: {v}", size=8.5, bullet=True)
 
 
 def _build(doc, metric_results, groups, info, toc):
