@@ -50,7 +50,7 @@ The relative statistics use one scale per record, as NRMSE does: dividing each e
 
 The model peak is assumed to stay in the reference cycle window, i.e. a phase lag small against the period (check `phase_lag_s`).
 
-The identified peaks are drawn on the x time series of the `states` plot (crest ▲, trough ▼; reference black, models in their line colour; reference cycle boundaries dotted), to check the pairing.
+The identified peaks are drawn on the x time series of the `states` plot (crest ▲, trough ▼; reference black, models in their line colour; reference cycles shaded alternately in light blue), to check the pairing.
 
 Crest and trough are separate because the response is asymmetric for nonlinear models (sphere restoring force, reactive PTO).
 

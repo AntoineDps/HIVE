@@ -451,10 +451,11 @@ def _draw_x(group_info, data, colors, t_w, t_c):
         if data.get("peaks"):
             SimRun._draw_peaks(axes[1], data["peaks"])
             axes[1].get_legend().remove()
+            axes[1].grid(False, axis="x")  # the shaded cycles mark the time
         axes[0].legend(fontsize=6.5, ncol=2, loc="upper right")
         axes[0].set_title("valid window", fontsize=8)
         axes[1].set_title(f"zoom on {ZOOM_PERIODS} periods: crests ▲, troughs ▼ "
-                          "(reference open black), cycle starts dotted", fontsize=8)
+                          "(reference open black), reference cycles shaded alternately", fontsize=8)
         axes[1].set_xlabel("t [s]", fontsize=8)
     return draw
 

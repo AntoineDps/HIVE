@@ -268,8 +268,11 @@ class SimRun:
         if not peaks:
             return
         first = next(iter(peaks.values()))["x"]
-        for t0 in first["crest"]["t0"]:
-            ax.axvline(t0, color="0.75", lw=0.5, ls=":", zorder=0)
+        # reference cycles: every other cycle shaded (distinct from the grid)
+        t0 = first["crest"]["t0"]
+        for i in range(0, len(t0) - 1, 2):
+            ax.axvspan(t0[i], t0[i + 1], color="#dfe6f2", alpha=0.6, lw=0, zorder=0,
+                       label="reference cycles" if i == 0 else "_")
         for side, mk in (("crest", "^"), ("trough", "v")):
             pk = first[side]
             ax.scatter(
