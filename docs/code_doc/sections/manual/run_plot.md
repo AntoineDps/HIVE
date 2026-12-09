@@ -56,7 +56,7 @@ When the output folder already exists, the script prompts:
 | Field | Type | Description |
 |---|---|---|
 | `output_name` | `string` | Name of the output folder under `outputs/read_case/` |
-| `runs` | `list[dict]` | CSV sources to load and plot together. See [`runs` fields](#runs-fields) |
+| `runs` | `list[dict]` | CSV sources to load and plot together. See [`runs` fields](#runs) |
 | `plot_options` | `dict` | Controls which plots to generate. See [`plot_options`](#plot_options) |
 
 ### `runs`

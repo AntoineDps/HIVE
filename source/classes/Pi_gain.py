@@ -77,7 +77,7 @@ def _make_early_stop(r: float):
 # power targets (scheme_params.objective.name), always maximized:
 #   mean_Pabs: mean of Pabs = -fpto * xdot (= Pd + Ps), total PTO power
 #   mean_Pd:   mean of Pd = -fd_pto * xdot (= B xdot^2), damper power
-# trade-offs: see doc/sections/manual/run_identify.md (scheme pi_gain)
+# trade-offs: see docs/code_doc/sections/manual/run_identify.md (scheme pi_gain)
 POWER_TARGETS = {"mean_Pabs": "Pabs", "mean_Pd": "Pd"}
 
 # "opt" method (L-BFGS-B): B and K are optimised in scaled form,

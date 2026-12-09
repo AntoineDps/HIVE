@@ -48,8 +48,8 @@
       "PowerShell(git push:*)",
       "PowerShell(git reset --hard:*)",
       "PowerShell(git clean:*)",
-      "Edit(doc/site/**)",
-      "Write(doc/site/**)"
+      "Edit(docs/code_doc/site/**)",
+      "Write(docs/code_doc/site/**)"
     ]
   },
   "hooks": {
