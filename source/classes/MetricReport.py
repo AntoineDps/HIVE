@@ -507,18 +507,17 @@ def _draw_series(group_info, data, colors, models, t_w, t_c):
     return draw
 
 
-def _draw_wave_power(group_info, data, colors, models, t_w, t_c):
-    """Wave elevation (input check) and absorbed power, valid window and zoom."""
+def _draw_power(group_info, data, colors, models, t_w, t_c):
+    """Absorbed power, valid window and zoom."""
     def draw(fig, rect):
         t_s, t_e, _, _, T = _window(group_info, t_w, t_c)
-        gs = _grid(fig, rect, 3, 1, hspace=0.5)
-        panels = [("eta", "η [m]", 1.0, "wave elevation η at the buoy, valid window"),
-                  ("Pabs", "Pabs [kW]", 1e-3, "absorbed power, valid window"),
+        gs = _grid(fig, rect, 2, 1, hspace=0.5)
+        panels = [("Pabs", "Pabs [kW]", 1e-3, "absorbed power, valid window"),
                   ("Pabs", "Pabs [kW]", 1e-3, f"absorbed power, zoom on {ZOOM_PERIODS} periods")]
         for i, (col, ylab, scale, title) in enumerate(panels):
             ax = fig.add_subplot(gs[i])
             _plot_runs(ax, group_info, data, colors, t_s, t_e, col, scale)
-            if i == 2:
+            if i == 1:
                 _zoom(ax, t_s, t_e, T)
             ax.set_ylabel(ylab, fontsize=8)
             _small(ax, title)
@@ -550,18 +549,24 @@ def _has_forces(group_info) -> bool:
 
 
 def _draw_forces(group_info, data, colors, models, t_w, t_c):
-    """Total fluid force (reference and models), its hydrostatic and
-    hydrodynamic parts (models), in kN."""
+    """Wave elevation at the buoy (the input of the excitation, the same for
+    every run: a check), total fluid force (reference and models), its
+    hydrostatic and hydrodynamic parts (models), in kN."""
     def draw(fig, rect):
         t_s, t_e, _, _, T = _window(group_info, t_w, t_c)
-        gs = _grid(fig, rect, 4, 1, hspace=0.5)
+        gs = _grid(fig, rect, 5, 1, hspace=0.5)
+        ax_eta = fig.add_subplot(gs[0])
+        _plot_runs(ax_eta, group_info, data, colors, t_s, t_e, "eta")
+        ax_eta.set_ylabel("η [m]", fontsize=8)
+        _small(ax_eta, "wave elevation η at the buoy (input of the excitation), valid window")
+        _legend(ax_eta, models, colors, data["scalars"], ncol=4, loc="upper right")
         objs = [(group_info["reference"], "k", 1.1)] + [
             (sr, colors[sr.label], 0.8) for sr in group_info["models"] if sr.label in data["scalars"]]
         titles = ["total fluid force F_hyd, valid window",
                   f"total fluid force F_hyd, zoom on {ZOOM_PERIODS} periods",
                   "hydrostatic part F_hyd − (F_exc + F_rad + F_drag), zoom",
                   "hydrodynamic part F_exc + F_rad + F_drag, zoom"]
-        axes = [fig.add_subplot(gs[i]) for i in range(4)]
+        axes = [fig.add_subplot(gs[i + 1]) for i in range(4)]
         for obj, c, lw in objs:
             parts = _force_parts(obj)
             t = obj.dataset["t"].to_numpy()
@@ -574,7 +579,6 @@ def _draw_forces(group_info, data, colors, models, t_w, t_c):
                 _zoom(ax, t_s, t_e, T)
             ax.set_ylabel("force [kN]", fontsize=8)
             _small(ax, titles[i])
-        _legend(axes[0], models, colors, data["scalars"], ncol=4, loc="upper right")
         axes[-1].set_xlabel("t [s]", fontsize=8)
     return draw
 
@@ -947,8 +951,7 @@ def _time_series(doc, metric_results, groups, models, colors, t_w, t_c):
     doc.paragraph(
         r"One subsection per sea state: displacement x and velocity $\dot{x}$ over the valid "
         r"window, with a zoom on the paired peaks used by the peak metrics "
-        r"(Section~\ref{sec:peaks}); the Welch spectra; the wave elevation at the buoy (the same "
-        r"input for every run: a check) and the absorbed power.", raw=True)
+        r"(Section~\ref{sec:peaks}); the Welch spectra; the absorbed power.", raw=True)
     for group in _cases(metric_results, groups):
         data = metric_results[group]
         n = len(doc.lines)
@@ -962,9 +965,8 @@ def _time_series(doc, metric_results, groups, models, colors, t_w, t_c):
                 doc.figure(_draw_spec(data, colors, models),
                            f"{_short_case(group)}: Welch spectra of x and {XD} "
                            f"({WELCH_SEGMENT_S:.0f} s segments).", height_in=2.5)
-            doc.figure(_draw_wave_power(groups[group], data, colors, models, t_w, t_c),
-                       f"{_short_case(group)}: wave elevation at the buoy (input of the runs) "
-                       "and absorbed power.", height_in=5.4)
+            doc.figure(_draw_power(groups[group], data, colors, models, t_w, t_c),
+                       f"{_short_case(group)}: absorbed power, valid window and zoom.", height_in=3.6)
         except Exception as e:
             log.error("report: time series of %s failed: %s", group, e)
             del doc.lines[n:]  # no half-written subsection
@@ -1025,7 +1027,8 @@ def _forces(doc, metric_results, groups, models, colors, t_w, t_c):
                       "available, the CFD gives the total only).")
             doc.figure(_draw_forces(groups[group], data, colors, models, t_w, t_c),
                        f"{_short_case(group)}: total fluid force (reference and models), and its "
-                       "hydrostatic and hydrodynamic parts in the models.", height_in=7.0)
+                       "hydrostatic and hydrodynamic parts in the models; on top, the wave elevation at the "
+                       "buoy (the same input for every run: a check).", height_in=8.4)
         except Exception as e:
             log.error("report: forces of %s failed: %s", group, e)
             del doc.lines[n:]
