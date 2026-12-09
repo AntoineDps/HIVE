@@ -107,7 +107,7 @@ The standard plots are always made for every case, with no switch; `variable` on
 
 | Plot | Content |
 |---|---|
-| sea state | Spectrum realization (one figure, one subplot per wave: FFT, filtered FFT, Welch and theoretical JONSWAP), elevation time series, measured vs recomposed elevation per case, and sea state grid |
+| sea state | Spectrum realization (one figure, one subplot per wave: FFT, filtered FFT, Welch and theoretical JONSWAP), elevation time series, measured vs recomposed elevation per case, and sea state grid (`ss_grid`: Te × Hs colored by steepness, and the Le Méhauté wave theory diagram, from `source/function/sea_state_plot.py`) |
 | power | Absorbed power time series, power grid, and accumulated energy |
 | dynamics | Displacement, velocity time series, and phase plot (x vs ẋ) |
 | hydro | Hydrodynamic force breakdown: draft, linear forces, CFD forces, linear vs nonlinear comparisons |

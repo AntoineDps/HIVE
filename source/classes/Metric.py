@@ -433,6 +433,10 @@ class Metric:
                         "J": float(ref.wave_params.J.iloc[0])
                         if "J" in ref.wave_params.columns
                         else None,
+                        # m, or "deep" (sea state plots of the report)
+                        "water_depth": ref.wave_params.water_depth.iloc[0]
+                        if "water_depth" in ref.wave_params.columns
+                        else None,
                     }
                 except Exception as e:
                     log.warning(

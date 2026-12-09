@@ -17,6 +17,7 @@ from source.classes.Metric import (
 )
 from source.classes.SimRun import SimRun
 from source.function.fs_utils import rmtree_retry
+from source.function.sea_state_plot import draw_mehaute, draw_ss_grid, eps_norm
 
 """
 # -------------------------------------------------------------------------
@@ -820,6 +821,28 @@ def _draw_maps(metric_results, models):
     return draw
 
 
+def _draw_sea_states(metric_results):
+    """Te x Hs grid colored by steepness, and the sea states in the Le Mehaute diagram."""
+    wps = [d["wave_params"] for d in metric_results.values() if d.get("wave_params")]
+    group = {"label": "sea states",
+             "Te": np.array([w["Te"] for w in wps], dtype=float),
+             "Hs": np.array([w["Hs"] for w in wps], dtype=float),
+             "depth": [w.get("water_depth") for w in wps]}
+
+    def draw(fig, rect):
+        gs = _grid(fig, rect, 1, 3, left_in=0.5, bottom_in=0.45, right_in=0.5,
+                   wspace=0.35, width_ratios=[1, 1, 0.05])
+        norm = eps_norm([group])
+        sc = draw_ss_grid(fig.add_subplot(gs[0, 0]), [group], norm, fontsize=6)
+        draw_mehaute(fig.add_subplot(gs[0, 1]), [group], norm, fontsize=6)
+        cb = fig.colorbar(sc, cax=fig.add_subplot(gs[0, 2]))
+        cb.set_label("steepness Hs / (g Te²)", fontsize=7)
+        cb.ax.tick_params(labelsize=6)
+        for ax in fig.axes[:2]:
+            ax.tick_params(labelsize=6)
+    return draw
+
+
 # %% CONTENT
 
 
@@ -894,6 +917,13 @@ def _setup(doc, info, metric_results, models, colors):
                      _tex(parts.get("d", "—")), _tex(parts.get("k", "—"))])
     doc.table(["Sea state", "Hs [m]", "Te [s]", "PTO damping [N s/m]", "PTO stiffness [N/m]"],
               rows, "Sea states: measured significant height and energy period, PTO coefficients.")
+    if any(d.get("wave_params") for d in metric_results.values()):
+        doc.figure(_draw_sea_states(metric_results),
+                   "Sea states. Left: Te × Hs plane colored by the steepness Hs/(g Te²) "
+                   "(grey: above the breaking limit). Right: the sea states in the wave theory "
+                   "diagram after Le Méhauté (1976), with Hs and Te standing in for H and T of "
+                   "a regular wave (indicative only); deep water is placed at the right edge.",
+                   height_in=3.0)
 
 
 def _summary(doc, metric_results, models):

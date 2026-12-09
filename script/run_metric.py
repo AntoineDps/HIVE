@@ -159,6 +159,7 @@ def resolve_groups(wave_sources: list) -> list:
                         "Te": T,
                         "Hs": H,
                         "J": waveJ(T, H, ws["wave_type"]) if T and H else None,
+                        "water_depth": "deep",  # synthetic waves: deep water
                     },
                 }
             )
@@ -216,7 +217,8 @@ class ModelReference:
         self.stiffness = stiffness
         wi = wave_info or {}
         self.wave_params = pd.DataFrame(
-            {"Te": [wi.get("Te")], "Hs": [wi.get("Hs")], "J": [wi.get("J")]}
+            {"Te": [wi.get("Te")], "Hs": [wi.get("Hs")], "J": [wi.get("J")],
+             "water_depth": [wi.get("water_depth")]}
         )
 
 
@@ -275,6 +277,7 @@ def reference_groups(groups: dict, runs: list, ref_spec, vconfig) -> tuple:
                 "Te": float(wp.Te.iloc[0]),
                 "Hs": float(wp.Hs.iloc[0]),
                 "J": float(wp.J.iloc[0]) if "J" in wp.columns else None,
+                "water_depth": wp.water_depth.iloc[0] if "water_depth" in wp.columns else None,
             }
         else:  # synthetic: from the wave source
             pto = info.get(group, {}).get("pto") or {}

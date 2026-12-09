@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 
 from source.function.sea_state_utils import eta2all, CWR, wave_length, waveJ
+from source.function.sea_state_plot import draw_ss_grid, draw_mehaute, eps_norm
 from source.function.fe_conv import fe_conv
 from source.function.resample import resample
 from source.function.name_utils import num_tag
@@ -936,30 +937,28 @@ class DataHandle:
 
     @staticmethod
     def plot_grid_ss(objs, save_path=None, name=None):
-
-        # TODO : modeling domain and steepness oriented grid plot // make advanced plot a reusable function
-
+        """
+        Sea states of the cases: Te x Hs plane colored by the steepness
+        Hs/(g Te^2) (left), and the wave theory validity diagram of
+        Le Mehaute (right). Shared with the metric report (sea_state_plot).
+        """
         if not isinstance(objs, (list, tuple)):
             objs = [objs]
 
-        Te = np.array([obj.wave_params.Te[0] for obj in objs])
-        Hs = np.array([obj.wave_params.Hs[0] for obj in objs])
-        J = np.array([obj.wave_params.J[0] for obj in objs])
-        eps = np.array([obj.wave_params.eps[0] for obj in objs])
-
-        Plotter.plot_grid(
-            Te,
-            Hs,
-            s=J,
-            c=eps,
-            xlabel="Te [s]",
-            ylabel="Hs [m]",
-            clabel="Steepness ε",
-            title="Sea state grid",
-            save_path=save_path,
-            name=name,
-            suffix="ss_grid",
-        )
+        wp = [obj.wave_params for obj in objs]
+        group = {
+            "label": "cases",
+            "Te": np.array([w.Te.iloc[0] for w in wp]),
+            "Hs": np.array([w.Hs.iloc[0] for w in wp]),
+            "depth": [w.water_depth.iloc[0] if "water_depth" in w.columns else None for w in wp],
+        }
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
+        norm = eps_norm([group])
+        sc = draw_ss_grid(axes[0], [group], norm, fontsize=9)
+        draw_mehaute(axes[1], [group], norm, fontsize=9)
+        fig.colorbar(sc, ax=axes, label="steepness Hs / (g Te²)")
+        fig.suptitle("Sea state grid", fontsize=11)
+        Plotter._save(fig, save_path, name, "ss_grid")
 
     # power
     @staticmethod
