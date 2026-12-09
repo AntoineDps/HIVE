@@ -28,3 +28,4 @@ __pycache__/
 
 # paper (LaTeX), not part of the code repo
 docs/report/
+docs/*.xlsx
