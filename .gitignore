@@ -25,3 +25,6 @@ __pycache__/
 
 # Ignore Jupyter notebook checkpoints (if any)
 # .ipynb_checkpoints/
+
+# paper (LaTeX), not part of the code repo
+docs/report/
