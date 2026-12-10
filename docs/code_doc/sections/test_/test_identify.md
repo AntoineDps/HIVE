@@ -11,7 +11,6 @@ The available identify model tests are listed and summarized in the table below:
 | test 13 | grey NARX surrogate (learned force on the nonlinear hydrostatic model), grid search, response cost | test_0_handle_case (validation: last 20 %), test: all_cases 8 s | — | r5_m40.pkl |
 | test 14 | black NARX surrogate (discrete map), grid search, response cost | all_cases: 2 train, 1 validation, 1 test wave | — | r5_m40.pkl |
 | test 16 | grey NARX surrogate, Bayesian search (Optuna, 6 trials), target cost, MLflow on: code check of the search and tracking | as test 13 | — | r5_m40.pkl |
-| test 17 | grey NARX surrogate with radiation state space and added mass in the solver, small grid, response cost | as test 13 | — | r5_m40.pkl |
 
 Run with `python -m script.run_identify --case <test>.json`. Outputs land in `out/identified_case/<test>/`. The identified models of tests 9, 10a and 10b are validated in [test 11](test_validate.md#test-11-identified-viscous-drag), after copying each `model.json` to `source/models/<test>/model.json`.
 
@@ -331,9 +330,3 @@ Small code check of the Bayesian search (Optuna TPE, seed 0) and of the MLflow t
 ```
 
 Expected (12/2026): 6 trials, none failed, values on the 0.05 s grid; best = trial 5 (ARX with output feedback), validation one-step NRMSE ≈ 0.003; its simulated x NRMSE ≈ 0.9 / 1.0 / 0.8 (train / validation / test): selecting on the one-step cost does not give a good simulation (see the note in [run_identify](../manual/run_identify.md)). The run writes `identification/report.pdf`.
-
-## test 17: grey surrogate with radiation and added mass
-
-Code check of the grey path with radiation states in the solver: `force_terms` `{"restoring": "nonlinear_eta", "radiation": "state_space", "added_mass": "bem_inf"}`, so the solver is \((m + m_{a,\infty})\ddot x = F_{hs}(x, \eta) + F_{rad,mem} + G + F_{pto}\), and the consistent target `fhd_nl_eta` \(= f_{hyd,cfd} - f_{b,nl,\eta} - f_{r,lin}\) (radiation, added mass included, removed). Data as test 13; ARX, grid of 8 trials (wave past 0.2 / 0.5 s, velocity past 0 / 0.1 s, wave future 0 / 0.5 s), cost `"response"`. About 20 s. Output: `out/identified_case/test_17_narx_grey_radiation/`.
-
-Expected (12/2026, handled data of `main`): 8 trials, none diverged; best = trial 5 (0.5 s wave past and future, no velocity past), simulated x NRMSE ≈ 0.69 / 0.72 / 0.68. Long windows (1 s wave, 0.5 s velocity) give large cancelling lag coefficients (negative damping ≈ 1.9e7 N s/m) and the simulation diverges within 1 s: the explicit learned force, held over the step, is unstable when c·dt/(m + m_a) > 2. Replaying the target column instead of G runs stably (x NRMSE 0.60, the lag of the force.csv force).
