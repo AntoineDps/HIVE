@@ -1,0 +1,28 @@
+{
+  "scheme": "surrogate",
+  "model": "narx",
+  "structure": {
+    "type": "black",
+    "body": "lin",
+    "force_terms": null,
+    "solver": null
+  },
+  "data": {
+    "train": ["all_cases/Hs2p0_Te6p5_d120000_k-430000", "all_cases/Hs3p0_Te5p0_d130000_k-270000"],
+    "validation": {"cases": ["all_cases/Hs3p0_Te6p5_d140000_k-400000"], "fraction": null},
+    "test": ["all_cases/Hs2p0_Te8p0_d140000_k-480000"]
+  },
+  "target": "x",
+  "inputs": ["eta", "x", "fpto"],
+  "hyperparameter": {
+    "search": "grid",
+    "n_trials": null,
+    "cost": "response",
+    "t_past": {"eta": [0, 0.2], "x": [0.1, 0.3], "fpto": 0.1},
+    "t_future": {"eta": [0, 0.4]},
+    "normalization": "zscore",
+    "specific": {"degree": [1, 2]}
+  },
+  "training": {"mode": "one_step", "horizon": null},
+  "tracking": {"mlflow": false, "experiment": null}
+}

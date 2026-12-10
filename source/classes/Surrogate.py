@@ -141,6 +141,7 @@ def model_definition(opt, p: dict, reg, name: str) -> dict:
     else:
         md["type"] = "discrete"
         md["force_terms"] = None
+        md["pto"] = {"stiffness": "cfd", "damping": "cfd"}
         md["learned"] = learned_spec
     return md
 

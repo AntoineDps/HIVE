@@ -145,7 +145,8 @@ class DDFeed:
         CFD motion, ma_inf = BEM added mass at infinite frequency if radiation
         is a physics term (on the LHS), else 0. xddot = handled xddot (gradient
         of the CFD velocity). Rows outside the physics time margins are not used.
-        Black: y(k) = x(k+1); xdot = backward difference of x.
+        Black: y(k) = x(k+1); xdot = backward difference of x (CFD velocity
+        at the first sample, as the initial state of a simulation).
         """
         kind = structure["type"]
         if kind not in SURROGATE_INPUTS:
@@ -246,10 +247,12 @@ class DDFeed:
             series[self.target] = y
             valid = (t >= t[0] + self.t_warmup) & (t <= t[-1] - self.t_causal)
         else:
-            series["xdot"] = np.concatenate(([0.0], np.diff(x))) / self.dt
-            series["fpto"] = ds["fpto"].to_numpy()
+            # first sample: the CFD velocity (the initial state of a simulation)
+            series["xdot"] = np.concatenate(([ds["xdot"].iloc[0] * self.dt], np.diff(x))) / self.dt
+            # PTO force from the gains and this xdot: what the discrete model
+            # computes in simulation
+            series["fpto"] = -obj.stiffness * x - obj.damping * series["xdot"]
             y = np.append(x[1:], np.nan)
-            valid[0] = False  # no backward difference at the first sample
         return {"label": obj.label, "obj": obj, "t": t, "series": series, "y": y, "valid": valid}
 
     def regression_data(self, reg, split: str) -> dict:

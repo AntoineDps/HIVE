@@ -157,7 +157,8 @@ class Optimizer:
         """
         Simulate a model definition on one CFD case (generic, any scheme):
         PTO gains of the case, initial state = CFD state at t0 (as
-        run_validate), solver = self.solver_cfg. Stops early when the motion
+        run_validate), solver = self.solver_cfg (None: discrete model, its
+        training dt). Stops early when the motion
         diverges (non-finite or |x| > 4 r): SimRun.stopped_early.
         model_dir: model folder (learned term files). clip: trim to the
         model's time margins (Model.compute_time_margins).
@@ -172,10 +173,14 @@ class Optimizer:
             eta_values,
             wave_components=wc,
             pto={"damping": obj.damping, "stiffness": obj.stiffness},
-            interpolation=self.solver_cfg["interpolation"],
+            interpolation=self.solver_cfg["interpolation"] if self.solver_cfg else None,
             reference=obj,
             model_dir=model_dir,
         )
+        if self.solver_cfg:
+            method, dt = self.solver_cfg["method"], self.solver_cfg["dt"]
+        else:
+            method, dt = "discrete", model.dt
         x_max = 4 * self.hydro_sphere.r
 
         def _diverged(t, X, eta_val):
@@ -183,10 +188,10 @@ class Optimizer:
 
         result = SimRun.simulate(
             model,
-            get_solver(self.solver_cfg["method"]),
+            get_solver(method),
             t0=float(eta_t[0]),
             t_end=float(eta_t[-1]),
-            dt=self.solver_cfg["dt"],
+            dt=dt,
             eta_t=eta_t,
             eta_values=eta_values,
             x0=float(ds["x"].iloc[0]),

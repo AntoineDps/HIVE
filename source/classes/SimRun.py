@@ -65,7 +65,20 @@ class RK4:
         return X + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4), t + dt
 
 
-SOLVERS = {"euler": Euler, "rk2": RK2, "rk4": RK4}
+class Discrete:
+    """Discrete map (black surrogate, Model.DiscreteModel): X(k+1) =
+    model.next_state(t_k, X_k). Used for every discrete model, whatever the
+    solver method asked; dt must be the model's training dt."""
+
+    order = None
+
+    @staticmethod
+    def step(model, t, X, dt):
+        model.begin_step(t, X)
+        return model.next_state(t, X), t + dt
+
+
+SOLVERS = {"euler": Euler, "rk2": RK2, "rk4": RK4, "discrete": Discrete}
 
 
 def get_solver(method: str):
@@ -137,6 +150,12 @@ class SimRun:
             The returned SimRun has stopped_early = True when it fired before
             the last step.
         """
+        if getattr(model, "is_discrete", False):
+            if abs(dt - model.dt) > 1e-9:
+                raise ValueError(
+                    f"discrete model: solver dt {dt} differs from its training dt {model.dt}"
+                )
+            solver = Discrete
         X = model.initial_state(x0, xdot0)
         # whole steps that fit in [t0, t_end] (rounded down): every solver
         # stage stays inside the input records (eta, CFD forces), no
