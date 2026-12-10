@@ -412,9 +412,20 @@ def _summary(doc, result):
                "the run with the lowest validation cost.")
     else:
         rows = [[_tex(k), _num(b.get(k))] for k in ("n_features", "n_terms", "n_samples", "rank", "cond")]
+        rows.append([_tex("training time [s]"), _num(b.get("fit_time"))])
         cap = ("Least-squares problem of the best trial: regressor size, polynomial terms, training "
-               "samples, rank and condition number of the term matrix.")
+               "samples, rank and condition number of the term matrix, time of the fit.")
     doc.table(["Fit", "Value"], rows, cap)
+    tm = result.get("timing")
+    if tm:
+        rows = [[_tex("training of the best model"), _num(tm["fit_time_best"])],
+                [_tex("training of all trials"), _num(tm["fit_time_total"])],
+                [_tex("trial, mean (training + costs)"), _num(tm["trial_time_mean"])],
+                [_tex("search (all trials)"), _num(tm["search_time"])]]
+        doc.table(["Time", "[s]"], rows,
+                  "Computation time. Training: the fit of the learner only"
+                  + (" (the n_run trainings of a set, together)" if "n_params" in b else "")
+                  + "; a trial also computes its costs (simulations with the response cost).")
 
     m = result["metrics"]
     groups = [g for g in ("test", "train_validation") if g in m]
@@ -603,9 +614,10 @@ def _appendix_trials(doc, result, grids):
         rows.append([str(r["number"]), _tex(r["status"])] + [_val(r["params"][n]) for n in names]
                     + [_num(r.get(f"onestep_{s}")) for s in SPLITS]
                     + [_cell(r.get(f"response_{s}")) for s in SPLITS]
-                    + [_num(r.get(last))])
-    doc.table(["Trial", "Status"] + [_short_param(n) for n in names]
-              + [f"one-step\n{s}" for s in SPLITS] + [f"response\n{s}" for s in SPLITS] + [last_lbl],
+                    + [_num(r.get(last)), _num(r.get("fit_time"))])
+    doc.table(["Trial", "Status"] + [_short_param(n).replace(".", "\n", 1) for n in names]
+              + [f"one-step\n{s}" for s in SPLITS] + [f"response\n{s}" for s in SPLITS]
+              + [last_lbl, "training\ntime [s]"],
               rows, "Every trial (identification/data/trials.csv). One-step: NRMSE of the target; "
               "response: NRMSE of the simulated x (inf: diverged, --- : not computed)"
               + ("; nn: means over the runs of the set." if nn else "."), stretch=0.9)

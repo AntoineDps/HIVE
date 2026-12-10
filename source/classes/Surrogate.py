@@ -2,6 +2,7 @@ import copy
 import json
 import logging
 import tempfile
+import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -274,7 +275,7 @@ class Tracking:
         with mlflow.start_run(run_name=f"trial_{rec['number']}", nested=True):
             mlflow.log_params(rec["params"])
             keys = [k for k in rec if k.startswith(("cost", "onestep_", "response_"))]
-            keys += ["n_features", "n_terms", "rank", "cond", "time"]
+            keys += ["n_features", "n_terms", "rank", "cond", "fit_time", "time"]
             mlflow.log_metrics(self._finite({k: rec.get(k) for k in keys}))
             mlflow.set_tags({"status": rec["status"], "error": rec.get("error") or ""})
 
@@ -288,6 +289,7 @@ class Tracking:
         for g, met in result["metrics"].items():
             m.update({f"{g}.{k}": v for k, v in met["mean"].items()})
         m["n_failed"] = result["n_failed"]
+        m.update({f"timing.{k}": v for k, v in result["timing"].items()})
         self.mlflow.log_metrics(self._finite(m))
 
     def finish(self, out_dir):
@@ -358,6 +360,7 @@ def run(opt, feed, config):
         return out
 
     tracking = Tracking(p)
+    t_search = time.perf_counter()
     try:
         records, best = Optimizer.search(
             space, hp["search"], objective, n_trials=hp["n_trials"], on_trial=tracking.trial
@@ -366,6 +369,7 @@ def run(opt, feed, config):
         if tracking.on:
             tracking.mlflow.end_run(status="FAILED")
         raise
+    t_search = time.perf_counter() - t_search
 
     # best model: the fitted model of the best trial (NN: its best run, by
     # validation cost) and its one-step predictions per segment
@@ -423,6 +427,14 @@ def run(opt, feed, config):
         "best": {k: v for k, v in best.items() if k != "error"},
         "best_response": response,
         "metrics": metrics,
+        # training time: fit only (learner); trial time: fit + costs
+        # (simulations with cost response); search: every trial
+        "timing": {
+            "fit_time_best": float(best.get("fit_time", np.nan)),
+            "fit_time_total": float(sum(r.get("fit_time", 0.0) for r in records)),
+            "trial_time_mean": float(np.mean([r["time"] for r in records])),
+            "search_time": t_search,
+        },
         "regressor": reg.to_dict(),
         "feature_names": reg.feature_names,
         "segments": {s: [seg["label"] for seg in feed.segments[s]] for s in SPLITS},
@@ -484,6 +496,9 @@ def log_result(result):
     )
     log.info("  best params: %s", b["params"])
     log.info("  best model simulated x NRMSE: %s", result["best_response"])
+    tm = result["timing"]
+    log.info("  time: training of the best model %.3g s, training of all trials %.3g s, search %.3g s",
+             tm["fit_time_best"], tm["fit_time_total"], tm["search_time"])
     for g, m in result["metrics"].items():
         if m["mean"]:
             log.info("  HIVE metrics %s (mean of %d case(s)): nrmse_true_x %.4g, rel_error_mean_Pabs %.4g",

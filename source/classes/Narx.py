@@ -1,4 +1,5 @@
 import json
+import time
 from itertools import combinations_with_replacement
 from math import comb
 from pathlib import Path
@@ -125,6 +126,7 @@ class Narx:
     def fit(self, Phi, y, val=None):
         """Least squares on the training rows (val unused: no iterations).
         Stores rank and condition number."""
+        t0 = time.perf_counter()
         Phi = np.asarray(Phi, dtype=float)
         y = np.asarray(y, dtype=float)
         self.check_size(*Phi.shape, self.degree)
@@ -141,6 +143,7 @@ class Narx:
             "n_samples": int(P.shape[0]),
             "rank": int(rank),
             "cond": float(sv[0] / sv[-1]) if sv[-1] > 0 else float("inf"),
+            "fit_time": time.perf_counter() - t0,
         }
         return self
 

@@ -584,7 +584,7 @@ The runs are trained together as one ensemble (weights with a leading run dimens
     Optuna can stop poor trials partway through training (pruning). It is not used: with `n_run` runs trained together and a cost that is the mean over the runs (and with cost `response`, a simulation after training), there is no reliable intermediate value to prune on.
 
 - Normalisation: one normaliser per signal fitted on the training data, output included (as NARX). Unlike NARX it changes the fit: keep `"zscore"` unless searched on purpose.
-- `trials.csv` NN columns: `n_params` (one network), `epochs` (trained), `best_epoch_mean`, `device`, `fit_time`.
+- `trials.csv` NN columns: `n_params` (one network), `epochs` (trained), `best_epoch_mean`, `device` (and `fit_time`, `time`, as every learner: see [Output](#output)).
 - `learned/nn.json`: hyperparameters, normalisers, feature names, tcn layout, fit info, learning curves (per run, train and validation loss per epoch); `learned/nn.pt`: weights of the delivered network; `learned/regressor.json`: the window layout.
 - Stability: as NARX, a learned force held over the step or a discrete map can diverge in simulation although its one-step cost is low. Select with cost `"response"` when the model feeds back its own outputs (black, or grey with output feedback).
 
@@ -596,9 +596,9 @@ out/identified_case/<name>/
 ├── model.json                ← best model (grey: physics + learned term; black: type discrete)
 ├── learned/                  ← learner files (narx.json, or nn.json + nn.pt), regressor.json
 └── identification/
-    ├── result.json           ← search, best trial, costs, simulated response cost, HIVE metrics
+    ├── result.json           ← search, best trial, costs, simulated response cost, HIVE metrics, timing
     ├── data/
-    │   ├── trials.csv        ← one row per trial: hyperparameters, costs, fit info, status
+    │   ├── trials.csv        ← one row per trial: hyperparameters, costs, fit info, fit_time, time, status
     │   ├── onestep_<split>_<case>.csv   ← best model one-step prediction (t, y, y_hat)
     │   ├── <case>_simulation.csv        ← best model simulated on each case
     │   └── metrics.csv       ← HIVE metrics per case (test, train_validation)
@@ -606,6 +606,11 @@ out/identified_case/<name>/
     ├── report.pdf            ← identification report (below)
     └── report/               ← report.tex and figures/ (vector PDF)
 ```
+
+Computation time, for every learner:
+
+- `trials.csv`: `fit_time` = training of the learner only (NARX: normalisation, expansion and least squares; NN: the `n_run` trainings of the set, together), `time` = the whole trial (training + costs, with the simulations of cost `"response"`);
+- `result.json` `"timing"`: `fit_time_best` (training of the delivered model's trial), `fit_time_total` (sum over the trials), `trial_time_mean`, `search_time` (the whole search, wall clock); also logged to MLflow (`timing.*`, and `fit_time` per trial).
 
 To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. The time margins of the model add the regressor history (`t_past_max`, held constant before the start) and the wave future (`t_future_max`).
 
@@ -615,12 +620,12 @@ To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. T
 
 - **Cover**: case, model, structure, target, inputs, search, selection cost, date, git commit, contents.
 - **1 Setup**: the structure equation (grey or black), the regressor, the structure table (body, physics force terms, solver, training mode, time margins), the cases per split (duration, regression samples) and the search space.
-- **2 Summary**: best trial and its hyperparameters; one-step and simulated x NRMSE per split; size of the fit (features, terms, samples, rank, condition number); HIVE metrics of the simulated response (mean ± std over the test cases and over train + validation), with the number of diverged cases.
+- **2 Summary**: best trial and its hyperparameters; one-step and simulated x NRMSE per split; size of the fit (NARX: features, terms, samples, rank, condition number; NN: parameters, runs, epochs, device) and its training time; computation time (training of the best model, training of all trials, mean trial, whole search); HIVE metrics of the simulated response (mean ± std over the test cases and over train + validation), with the number of diverged cases.
 - **3 Hyperparameter search**: cost of every trial per split and validation vs test; cost against each searched hyperparameter; parallel coordinates (one line per trial through its hyperparameter values and validation cost, colored by the cost, best trial in black, failed trials dashed); the 10 best trials; the failed trials grouped by reason.
 - **4 One-step fit**: target and one-step prediction per split (60 s window and scatter of all cases), one-step NRMSE per case.
 - **5 Simulated response**: simulated x of the best model against the CFD per case (60 s after the warm-up, divergence time when it diverged), main HIVE metrics per case.
 - **6 Learned model**: learner specific. NARX: the largest terms (coefficients on the normalised regressor and output, share of the sum of their magnitudes). NN: the architecture (network, layers, width, activation, parameters, delivered run), the training settings, and the learning curves of the delivered run (train and validation loss per epoch, best epoch marked).
-- **Appendix A**: every trial (one-step and response costs per split; last column: condition number for NARX, standard deviation of the validation cost over the runs for NN). **Appendix B**: the identify config and `model.json`, verbatim.
+- **Appendix A**: every trial (one-step and response costs per split; last column: condition number for NARX, standard deviation of the validation cost over the runs for NN; training time). **Appendix B**: the identify config and `model.json`, verbatim.
 
 ### MLflow tracking
 
