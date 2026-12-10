@@ -399,10 +399,22 @@ def _summary(doc, result):
     doc.table(["Cost", *SPLITS], rows,
               f"Costs of the best trial. Selection: {_cost_name(result)} on validation. Simulated x "
               "NRMSE: RMSE of the simulated x over the valid window / RMS of the CFD x (inf: diverged).")
-    rows = [[_tex(k), _num(b.get(k))] for k in ("n_features", "n_terms", "n_samples", "rank", "cond")]
-    doc.table(["Fit", "Value"], rows,
-              "Least-squares problem of the best trial: regressor size, polynomial terms, training "
-              "samples, rank and condition number of the term matrix.")
+    if "n_params" in b:  # nn
+        keys = [("n_features", "regressor size"), ("n_params", "parameters (one network)"),
+                ("n_samples", "training samples"), ("n_run", "trainings of the set (n_run)"),
+                ("cost_validation_std", "validation cost, std over the runs"),
+                ("cost_validation_min", "validation cost, best run"), ("best_run", "delivered run"),
+                ("epochs", "epochs (until every run stopped)"), ("best_epoch_mean", "best epoch, mean of the runs"),
+                ("fit_time", "training time [s]")]
+        rows = [[_tex(lbl), _num(b.get(k))] for k, lbl in keys if k in b]
+        rows.append([_tex("device"), _tex(b.get("device", ""))])
+        cap = ("Training of the best trial. Its cost is the mean over the runs; the delivered model is "
+               "the run with the lowest validation cost.")
+    else:
+        rows = [[_tex(k), _num(b.get(k))] for k in ("n_features", "n_terms", "n_samples", "rank", "cond")]
+        cap = ("Least-squares problem of the best trial: regressor size, polynomial terms, training "
+               "samples, rank and condition number of the term matrix.")
+    doc.table(["Fit", "Value"], rows, cap)
 
     m = result["metrics"]
     groups = [g for g in ("test", "train_validation") if g in m]
@@ -450,8 +462,10 @@ def _search(doc, result, grids):
         if r["number"] == result["best"]["number"]:
             hl.add((i, 0))
         rows.append([str(r["number"])] + [_val(r["params"][n]) for n in names]
-                    + [_num(r[f"cost_{s}"]) for s in SPLITS] + [_num(r.get("n_terms"))])
-    doc.table(["Trial"] + [_short_param(n) for n in names] + [f"cost\n{s}" for s in SPLITS] + ["terms"],
+                    + [_num(r[f"cost_{s}"]) for s in SPLITS]
+                    + [_num(r.get("n_params", r.get("n_terms")))])
+    size = "parameters" if any("n_params" in r for r in ok) else "terms"
+    doc.table(["Trial"] + [_short_param(n) for n in names] + [f"cost\n{s}" for s in SPLITS] + [size],
               rows, f"The {len(best)} best trials by validation cost. Green: selected trial.", hl)
     failed = [r for r in trials if r["status"] != "ok"]
     if failed:
@@ -514,7 +528,52 @@ def _response(doc, result, grids, sims):
               "HIVE metrics of the simulated response per case (full set: identification/data/metrics.csv).")
 
 
+def _draw_curves(history):
+    def draw(fig, rect):
+        ax = fig.add_subplot(111)
+        for key, c, lbl in (("train", SPLIT_COLORS["train"], "train"),
+                            ("val", SPLIT_COLORS["validation"], "validation")):
+            v = np.asarray(history.get(key, [[]])[0], dtype=float)
+            ax.plot(np.arange(1, len(v) + 1), v, color=c, lw=1.2, label=lbl)
+        va = np.asarray(history.get("val", [[]])[0], dtype=float)
+        if len(va):
+            i = int(np.argmin(va))
+            ax.plot(i + 1, va[i], "o", ms=6, mfc="none", color="0.2", label=f"best epoch ({i + 1})")
+        ax.set_yscale("log")
+        ax.set_xlabel("epoch")
+        ax.set_ylabel("loss (normalised)")
+        ax.grid(True, alpha=0.3)
+        ax.legend(fontsize=7)
+        fig.tight_layout()
+
+    return draw
+
+
+def _learned_nn(doc, model):
+    s = model.spec
+    doc.section("Learned model")
+    net = {"mlp": f"MLP, {s['n_layers']} hidden layers of {s['n_units']} units",
+           "resnet": f"residual network, {s['n_layers']} blocks of width {s['n_units']}",
+           "tcn": f"temporal convolution network, {s['n_layers']} residual blocks, {s['n_units']} channels, "
+                  f"kernel {s['kernel_size']}, dilation base {s['dilation_base']}"}[s["network"]]
+    doc.paragraph(
+        f"{net}, activation {s['activation']}, {model.info.get('n_params', '?')} parameters, normalisation "
+        f"{model.normalization} (one normaliser per signal, output included). Delivered run "
+        f"{model.info.get('kept_run', 0)} of {model.info.get('n_run', 1)} (lowest validation cost); weights "
+        f"of its best epoch on the validation loss (early stopping).")
+    keys = ["optimizer", "learning_rate", "weight_decay", "batch_size", "max_epochs", "patience", "grad_clip",
+            "scheduler", "scheduler_gamma", "scheduler_step", "min_lr", "loss", "dropout", "seed"]
+    doc.table(["Setting", "Value"], [[_tt(k), _val(s[k]) if s[k] is not None else "---"] for k in keys],
+              "Training settings of the delivered network.", align="ll")
+    if model.history.get("val"):
+        doc.figure(_draw_curves(model.history),
+                   "Learning curves of the delivered run: training and validation loss per epoch "
+                   "(normalised units, log scale).", height_in=2.6)
+
+
 def _learned(doc, model):
+    if hasattr(model, "spec") and hasattr(model, "history"):
+        return _learned_nn(doc, model)
     theta = getattr(model, "theta", None)
     names = getattr(model, "term_names", None)
     if theta is None or names is None:
@@ -537,16 +596,19 @@ def _appendix_trials(doc, result, grids):
     trials = grids["trials"]
     names = grids["varying"]
     doc.section("All trials")
+    nn = any("n_params" in r for r in trials)
+    last, last_lbl = ("cost_validation_std", "cost std\nover runs") if nn else ("cond", "cond")
     rows = []
     for r in trials:
         rows.append([str(r["number"]), _tex(r["status"])] + [_val(r["params"][n]) for n in names]
                     + [_num(r.get(f"onestep_{s}")) for s in SPLITS]
                     + [_cell(r.get(f"response_{s}")) for s in SPLITS]
-                    + [_num(r.get("cond"))])
+                    + [_num(r.get(last))])
     doc.table(["Trial", "Status"] + [_short_param(n) for n in names]
-              + [f"one-step\n{s}" for s in SPLITS] + [f"response\n{s}" for s in SPLITS] + ["cond"],
+              + [f"one-step\n{s}" for s in SPLITS] + [f"response\n{s}" for s in SPLITS] + [last_lbl],
               rows, "Every trial (identification/data/trials.csv). One-step: NRMSE of the target; "
-              "response: NRMSE of the simulated x (inf: diverged, --- : not computed).", stretch=0.9)
+              "response: NRMSE of the simulated x (inf: diverged, --- : not computed)"
+              + ("; nn: means over the runs of the set." if nn else "."), stretch=0.9)
 
 
 def _inputs(doc, out_dir, case):
