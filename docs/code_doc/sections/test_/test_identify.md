@@ -282,7 +282,7 @@ Grey structure with the nonlinear hydrostatic force as the only physics term (`r
 }
 ```
 
-Expected (12/2026, handled data of `main`): 24 of 32 trials diverge; best = ARX (degree 1) with 1 s wave past, 0.5 s wave future, 0.5 s velocity past and output feedback; simulated x NRMSE ≈ 0.55 / 0.59 / 0.62 (train / validation / test), close to `lin`.
+Expected (12/2026, handled data of `main`): 24 of 32 trials diverge; best = ARX (degree 1) with 1 s wave past, 0.5 s wave future, 0.5 s velocity past and output feedback; simulated x NRMSE ≈ 0.55 / 0.59 / 0.62 (train / validation / test), close to `lin`. The run writes `identification/report.pdf` (identify report).
 
 ## test 14: black NARX surrogate
 
@@ -312,5 +312,5 @@ Black structure: discrete map \(x(k+1) = G(\eta, x, f_{pto})\). Two training wav
 }
 ```
 
-Expected (12/2026): 12 of 16 trials diverge; best = ARX with a 0.4 s wave future, simulated x NRMSE ≈ 0.41 (train / validation) and ≈ 2 on the 8 s test wave (poor extrapolation to a longer period).
+Expected (12/2026): 12 of 16 trials diverge; best = ARX with a 0.4 s wave future, simulated x NRMSE ≈ 0.41 (train / validation) and ≈ 2 on the 8 s test wave (poor extrapolation to a longer period). The run writes `identification/report.pdf` (identify report).
 

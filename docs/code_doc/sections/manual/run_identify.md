@@ -487,14 +487,27 @@ out/identified_case/<name>/
     │   ├── onestep_<split>_<case>.csv   ← best model one-step prediction (t, y, y_hat)
     │   ├── <case>_simulation.csv        ← best model simulated on each case
     │   └── metrics.csv       ← HIVE metrics per case (test, train_validation)
-    └── plots/                ← search, hyperparameters, fit (one-step), response (simulated x)
+    ├── plots/                ← search, hyperparameters, fit (one-step), response (simulated x)
+    ├── report.pdf            ← identification report (below)
+    └── report/               ← report.tex and figures/ (vector PDF)
 ```
+
+**Report** (surrogate scheme only, `source/classes/IdentifyReport.py`): a LaTeX document built like the [run_metric report](metric.md) (same layout and requirements: `pdflatex` on the PATH; without it only `report/report.tex` and the figures are written). A failed report is logged and never fails the identification. Sections:
+
+- **Cover**: case, model, structure, target, inputs, search, selection cost, date, git commit, contents.
+- **1 Setup**: the structure equation (grey or black), the regressor, the structure table (body, physics force terms, solver, training mode, time margins), the cases per split (duration, regression samples) and the search space.
+- **2 Summary**: best trial and its hyperparameters; one-step and simulated x NRMSE per split; size of the least-squares problem (features, terms, samples, rank, condition number); HIVE metrics of the simulated response (mean ± std over the test cases and over train + validation), with the number of diverged cases.
+- **3 Hyperparameter search**: cost of every trial per split and validation vs test; cost against each searched hyperparameter; the 10 best trials; the failed trials grouped by reason.
+- **4 One-step fit**: target and one-step prediction per split (60 s window and scatter of all cases), one-step NRMSE per case.
+- **5 Simulated response**: simulated x of the best model against the CFD per case (60 s after the warm-up, divergence time when it diverged), main HIVE metrics per case.
+- **6 Learned model**: the largest terms of the learner (coefficients on the normalised regressor, share of the sum of their magnitudes).
+- **Appendix A**: every trial (one-step and response costs per split, condition number). **Appendix B**: the identify config and `model.json`, verbatim.
 
 To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. A grey model has the force term `"learned": {"type": "narx", "target", "inputs", "path": "learned", "t_past_max", "t_future_max", ...}`; a black model has `"type": "discrete"`, `"force_terms": null`, `"pto"` and `"learned"`. The time margins add the regressor history (`t_past_max`, held constant before the start) and the wave future (`t_future_max`).
 
 ### MLflow tracking
 
-With `"tracking": {"mlflow": true}` the run is also logged to MLflow (`out/` stays the reference): one parent run per identification (search settings, best hyperparameters and costs, HIVE metric means, plots, `result.json`, `model.json`, tag `out_dir`) and one nested run per trial (hyperparameters, costs, fit info, status). Store: `MLFLOW_DIR` of `source/config.py` (SQLite `mlflow.db` + `artifacts/`), overridden by the environment variable `HIVE_MLFLOW_DIR`. Experiment: `tracking.experiment` (default `"surrogate"`). To browse:
+With `"tracking": {"mlflow": true}` the run is also logged to MLflow (`out/` stays the reference): one parent run per identification (search settings, best hyperparameters and costs, HIVE metric means, plots, `result.json`, `model.json`, `report.pdf`, tag `out_dir`) and one nested run per trial (hyperparameters, costs, fit info, status). Store: `MLFLOW_DIR` of `source/config.py` (SQLite `mlflow.db` + `artifacts/`), overridden by the environment variable `HIVE_MLFLOW_DIR`. Experiment: `tracking.experiment` (default `"surrogate"`). To browse:
 
 ```bash
 mlflow ui --backend-store-uri sqlite:///C:/Users/<user>/PhD/research/projects/mlflow_data/wec_modeling_benchmark/mlflow.db

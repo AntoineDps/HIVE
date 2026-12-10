@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from source.classes.DDFeed import SPLITS
+from source.classes.IdentifyReport import build_report
 from source.classes.Metric import Metric
 from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
@@ -34,7 +35,7 @@ from source.classes.Model import LEARNERS, Model
 #                   waves and on train + validation.
 #                   Outputs: model.json + learned/ (best trial), result.json,
 #                   data/ (trials.csv, one-step predictions, simulations),
-#                   plots/. tracking.mlflow: the same in MLflow (Tracking),
+#                   plots/, report.pdf (IdentifyReport). tracking.mlflow: the same in MLflow (Tracking),
 #                   out/ stays the reference.
 #
 # Author:          Antoine
@@ -278,7 +279,8 @@ class Tracking:
         plots = out_dir / "identification" / "plots"
         if plots.is_dir():
             mlflow.log_artifacts(str(plots), "plots")
-        for f in (out_dir / "identification" / "result.json", out_dir / "model.json"):
+        for f in (out_dir / "identification" / "result.json", out_dir / "model.json",
+                  out_dir / "identification" / "report.pdf"):
             if f.is_file():
                 mlflow.log_artifact(str(f))
         mlflow.end_run()
@@ -393,9 +395,11 @@ def run(opt, feed, config):
     }
     tracking.best(result)
     # fitted objects for save() and finish() (result.json holds JSON values only)
-    opt.surrogate = {"model": model, "reg": reg, "params": p, "tracking": tracking}
     grids = {"trials": records, "predictions": predictions, "references": refs, "groups": groups,
-             "margins": (tw, tc), "varying": [n for n, s in space.items() if isinstance(s, (list, dict))]}
+             "margins": (tw, tc), "space": space,
+             "varying": [n for n, s in space.items() if isinstance(s, (list, dict))]}
+    opt.surrogate = {"model": model, "reg": reg, "params": p, "tracking": tracking,
+                     "result": result, "grids": grids, "sims": sims}
     return result, grids, {"best": sims}
 
 
@@ -422,8 +426,14 @@ def save(opt, result, out_dir):
 
 
 def finish(opt, out_dir):
-    """After the plots (run_identify): close the MLflow run with the plots."""
-    opt.surrogate["tracking"].finish(out_dir)
+    """After the plots (run_identify): the PDF report (IdentifyReport), then
+    close the MLflow run with the plots and the report."""
+    s = opt.surrogate
+    try:
+        build_report(out_dir, s["result"], s["grids"], s["sims"], s["params"], s["model"])
+    except Exception as e:  # the report never fails the identification
+        log.error("Identify report failed: %s", e, exc_info=True)
+    s["tracking"].finish(out_dir)
 
 
 def log_result(result):
