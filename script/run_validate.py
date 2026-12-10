@@ -415,6 +415,10 @@ def main():
         dst = run_dir / "models" / name / "model.json"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(MODEL_DIR / name / "model.json", dst)
+        # learned term / map of a surrogate model: its files too
+        learned = MODEL_DIR / name / "learned"
+        if learned.is_dir():
+            shutil.copytree(learned, dst.parent / "learned", dirs_exist_ok=True)
     log.info("Model definitions copied to %s", run_dir / "models")
 
     # compute conservative time margins across all models
@@ -474,6 +478,7 @@ def main():
                 pto=run["pto"],
                 interpolation=solver_entry["interpolation"],
                 reference=run["reference"],
+                model_dir=MODEL_DIR / model_entry["name"],
             )
             # initial state: CFD state at t0 for CFD cases with a body (mitigates
             # the start transient), at rest for synthetic waves and wave-only

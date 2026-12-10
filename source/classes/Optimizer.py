@@ -153,6 +153,56 @@ class Optimizer:
             result = result.clip(self.t_warmup, self.t_causal)
         return result
 
+    def simulate(self, model_def, obj, model_dir=None, label="model", clip=False):
+        """
+        Simulate a model definition on one CFD case (generic, any scheme):
+        PTO gains of the case, initial state = CFD state at t0 (as
+        run_validate), solver = self.solver_cfg. Stops early when the motion
+        diverges (non-finite or |x| > 4 r): SimRun.stopped_early.
+        model_dir: model folder (learned term files). clip: trim to the
+        model's time margins (Model.compute_time_margins).
+        """
+        ds = obj.dataset
+        eta_t, eta_values = ds["t"].to_numpy(), ds["eta"].to_numpy()
+        wc = obj.wave_components() if Model.needs_wave_components(model_def) else None
+        model = Model.from_config(
+            model_def,
+            self.hydro_sphere,
+            eta_t,
+            eta_values,
+            wave_components=wc,
+            pto={"damping": obj.damping, "stiffness": obj.stiffness},
+            interpolation=self.solver_cfg["interpolation"],
+            reference=obj,
+            model_dir=model_dir,
+        )
+        x_max = 4 * self.hydro_sphere.r
+
+        def _diverged(t, X, eta_val):
+            return not (abs(X[0]) <= x_max and abs(X[1]) < 1e3)
+
+        result = SimRun.simulate(
+            model,
+            get_solver(self.solver_cfg["method"]),
+            t0=float(eta_t[0]),
+            t_end=float(eta_t[-1]),
+            dt=self.solver_cfg["dt"],
+            eta_t=eta_t,
+            eta_values=eta_values,
+            x0=float(ds["x"].iloc[0]),
+            xdot0=float(ds["xdot"].iloc[0]),
+            label=label,
+            early_stop_fn=_diverged,
+        )
+        # timing columns, as run_validate (read by Metric)
+        result.dataset["sim_time"] = result.sim_time
+        result.dataset["time_ratio"] = (float(eta_t[-1]) - float(eta_t[0])) / result.sim_time
+        if clip:
+            stopped = result.stopped_early
+            result = result.clip(*Model.compute_time_margins(model_def, self.hydro_sphere))
+            result.stopped_early = stopped
+        return result
+
     # %% HYPERPARAMETER SEARCH (scheme-agnostic, used by Surrogate)
 
     @staticmethod

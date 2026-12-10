@@ -1,16 +1,19 @@
 import copy
 import json
 import logging
+import tempfile
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 from source.classes.DDFeed import SPLITS
+from source.classes.Metric import Metric
 from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
 from source.classes.Regressor import Regressor
-from source.classes.Model import LEARNERS
+from source.classes.Model import LEARNERS, Model
 
 """
 # -------------------------------------------------------------------------
@@ -21,10 +24,16 @@ from source.classes.Model import LEARNERS
 #                     Regressor   phi(k) layout from the windows
 #                     MODELS      the learner (maths): narx
 #                     Optimizer   hyperparameter search
-#                   Each trial: fit on train, one-step cost on train /
-#                   validation / test; the validation cost selects.
+#                   Each trial: fit on train (one-step least squares), cost
+#                   on train / validation / test: "target" = one-step NRMSE
+#                   of the learned output, "response" = NRMSE of the
+#                   simulated x against the CFD (diverged = failed); the
+#                   validation cost selects. Best trial: simulated on every
+#                   case, HIVE metrics (Metric.compute_all) on the test
+#                   waves and on train + validation.
 #                   Outputs: model.json + learned/ (best trial), result.json,
-#                   data/ (trials.csv, one-step predictions), plots/.
+#                   data/ (trials.csv, one-step predictions, simulations),
+#                   plots/.
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -63,8 +72,6 @@ def _check(p: dict):
     hp = p["hyperparameter"]
     if hp["cost"] not in COSTS:
         raise ValueError(f"hyperparameter.cost must be one of {COSTS}, got {hp['cost']!r}")
-    if hp["cost"] == "response":
-        raise NotImplementedError("hyperparameter.cost 'response': not implemented yet (step 7)")
     tr = p["training"]
     if tr["mode"] not in TRAINING_MODES:
         raise ValueError(f"training.mode must be one of {TRAINING_MODES}, got {tr['mode']!r}")
@@ -107,6 +114,81 @@ def nrmse(y, y_hat) -> float:
     return float(np.sqrt(np.mean((y_hat - y) ** 2)) / s) if s > 0 else float("nan")
 
 
+def model_definition(opt, p: dict, reg, name: str) -> dict:
+    """model.json of a fitted surrogate (learner + regressor in <folder>/learned).
+      grey : body model with the structure's force terms, PTO "cfd" and the
+             learned force term
+      black: type "discrete", no force terms, the learned map"""
+    md = copy.deepcopy(opt.model_def)
+    md["name"] = name
+    md["description"] = f"surrogate {p['structure']['type']} {p['model']} (run_identify)"
+    learned_spec = {
+        "type": p["model"],
+        "structure": p["structure"]["type"],
+        "target": p["target"],
+        "inputs": p["inputs"],
+        "path": "learned",
+        # time margins of the regressor history (Model.compute_time_margins)
+        "t_past_max": reg.max_past * reg.dt,
+        "t_future_max": reg.max_future * reg.dt,
+    }
+    if p["structure"]["type"] == "grey":
+        md["force_terms"] = {
+            **p["structure"]["force_terms"],
+            "pto": {"stiffness": "cfd", "damping": "cfd"},
+            "learned": learned_spec,
+        }
+    else:
+        md["type"] = "discrete"
+        md["force_terms"] = None
+        md["learned"] = learned_spec
+    return md
+
+
+def write_learned(model, reg, folder: Path):
+    """learned/: the learner file(s) and regressor.json."""
+    model.save(folder)
+    with open(Path(folder) / "regressor.json", "w") as f:
+        json.dump(reg.to_dict(), f, indent=1)
+
+
+def simulate_cases(opt, feed, p, model, reg, label="model") -> tuple:
+    """Simulate a fitted model on every case of the three splits (each case
+    once: train / validation by fraction share it). Returns ({case label:
+    SimRun, full length}, model definition)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        write_learned(model, reg, Path(tmp) / "learned")
+        md = model_definition(opt, p, reg, label)
+        sims = {}
+        for split in SPLITS:
+            for seg in feed.segments[split]:
+                obj = seg["obj"]
+                if obj.label not in sims:
+                    sims[obj.label] = opt.simulate(md, obj, model_dir=tmp, label=label)
+    return sims, md
+
+
+def response_cost(feed, sims, split, t_warmup, t_causal) -> float:
+    """Mean over the split's segments of the NRMSE of the simulated x against
+    the CFD x, on the segment's time range inside the time margins. A
+    diverged simulation gives inf."""
+    costs = []
+    for seg in feed.segments[split]:
+        r = sims[seg["obj"].label]
+        if r.stopped_early or not np.all(np.isfinite(r.dataset["x"])):
+            return float("inf")
+        t = r.dataset["t"].to_numpy()
+        lo = max(seg["t"][0], t[0] + t_warmup)
+        hi = min(seg["t"][-1], t[-1] - t_causal)
+        sel = (t >= lo) & (t <= hi)
+        if not sel.any():
+            continue
+        ds = seg["obj"].dataset
+        x_ref = np.interp(t[sel], ds["t"].to_numpy(), ds["x"].to_numpy())
+        costs.append(nrmse(x_ref, r.dataset["x"].to_numpy()[sel]))
+    return float(np.mean(costs)) if costs else float("nan")
+
+
 def _fit(feed, cls, params):
     """Fit one trial's model on the training split. Returns (reg, model)."""
     reg = make_regressor(feed, params)
@@ -143,7 +225,15 @@ def run(opt, feed, config):
         out = {"n_features": reg.n_features, **model.info}
         for split in SPLITS:
             d = feed.regression_data(reg, split)
-            out[f"cost_{split}"] = nrmse(d["y"], model.predict(d["Phi"]))
+            out[f"onestep_{split}"] = nrmse(d["y"], model.predict(d["Phi"]))
+        if hp["cost"] == "response":
+            sims, md = simulate_cases(opt, feed, p, model, reg, label="trial")
+            tw, tc = Model.compute_time_margins(md, opt.hydro_sphere)
+            for split in SPLITS:
+                out[f"response_{split}"] = response_cost(feed, sims, split, tw, tc)
+        kind = "response" if hp["cost"] == "response" else "onestep"
+        for split in SPLITS:
+            out[f"cost_{split}"] = out[f"{kind}_{split}"]
         out["cost"] = out["cost_validation"]
         return out
 
@@ -163,6 +253,33 @@ def run(opt, feed, config):
                 {"label": seg["label"], "t": seg["t"][d["k"][sel]], "y": d["y"][sel], "y_hat": y_hat[sel]}
             )
 
+    # best model: simulated on every case; response cost and HIVE metrics
+    sims, md = simulate_cases(opt, feed, p, model, reg, label=f"{p['model']}_{p['structure']['type']}")
+    tw, tc = Model.compute_time_margins(md, opt.hydro_sphere)
+    response = {s: response_cost(feed, sims, s, tw, tc) for s in SPLITS}
+    log.info("best model, simulated x NRMSE: %s", {s: round(v, 4) for s, v in response.items()})
+    refs = {seg["obj"].label: seg["obj"] for s in SPLITS for seg in feed.segments[s]}
+    groups = {
+        "test": [seg["obj"].label for seg in feed.segments["test"]],
+        "train_validation": sorted({seg["obj"].label for s in ("train", "validation") for seg in feed.segments[s]}),
+    }
+    metrics = {}
+    for g, labels in groups.items():
+        ok = [l for l in labels if not sims[l].stopped_early]
+        if len(ok) < len(labels):
+            log.warning("HIVE metrics %s: %d diverged simulation(s) left out", g, len(labels) - len(ok))
+        res = Metric.compute_all(
+            {l: {"reference": refs[l], "models": [sims[l]]} for l in ok}, t_warmup=tw, t_causal=tc
+        )
+        per_case = {l: {k: float(v) for k, v in r["scalars"][sims[l].label].items()} for l, r in res.items()
+                    if sims[l].label in r["scalars"]}
+        keys = sorted({k for sc in per_case.values() for k in sc})
+        metrics[g] = {
+            "per_case": per_case,
+            "mean": {k: float(np.nanmean([sc.get(k, np.nan) for sc in per_case.values()])) for k in keys} if per_case else {},
+            "n_diverged": len(labels) - len(ok),
+        }
+
     result = {
         "scheme": "surrogate",
         "model": p["model"],
@@ -174,6 +291,8 @@ def run(opt, feed, config):
         "n_trials": len(records),
         "n_failed": sum(r["status"] == "failed" for r in records),
         "best": {k: v for k, v in best.items() if k != "error"},
+        "best_response": response,
+        "metrics": metrics,
         "regressor": reg.to_dict(),
         "feature_names": reg.feature_names,
         "segments": {s: [seg["label"] for seg in feed.segments[s]] for s in SPLITS},
@@ -184,9 +303,9 @@ def run(opt, feed, config):
     }
     # fitted objects for save() (result.json holds JSON values only)
     opt.surrogate = {"model": model, "reg": reg, "params": p}
-    grids = {"trials": records, "predictions": predictions,
-             "varying": [n for n, s in space.items() if isinstance(s, (list, dict))]}
-    return result, grids, {}
+    grids = {"trials": records, "predictions": predictions, "references": refs, "groups": groups,
+             "margins": (tw, tc), "varying": [n for n, s in space.items() if isinstance(s, (list, dict))]}
+    return result, grids, {"best": sims}
 
 
 # %% OPTIMIZER — SAVE
@@ -194,41 +313,15 @@ def run(opt, feed, config):
 
 def save(opt, result, out_dir):
     """
-    model.json + learned/ of the best trial. Copy both to source/models/<name>/
-    to use the model in run_validate.
-      grey : body model with the structure's force terms, PTO "cfd" and the
-             learned force term {"type": <model>, "target", "path": "learned"}
+    model.json + learned/ of the best trial (model_definition). Copy both to
+    source/models/<name>/ to use the model in run_validate.
     """
     model, reg, p = opt.surrogate["model"], opt.surrogate["reg"], opt.surrogate["params"]
-    learned = out_dir / "learned"
-    model.save(learned)
-    with open(learned / "regressor.json", "w") as f:
-        json.dump(reg.to_dict(), f, indent=1)
-    md = copy.deepcopy(opt.model_def)
-    md["name"] = out_dir.name
-    md["description"] = f"surrogate {p['structure']['type']} {p['model']} (run_identify)"
-    learned_spec = {
-        "type": p["model"],
-        "structure": p["structure"]["type"],
-        "target": p["target"],
-        "inputs": p["inputs"],
-        "path": "learned",
-        # time margins of the regressor history (Model.compute_time_margins)
-        "t_past_max": reg.max_past * reg.dt,
-        "t_future_max": reg.max_future * reg.dt,
-    }
-    if p["structure"]["type"] == "grey":
-        md["force_terms"] = {
-            **p["structure"]["force_terms"],
-            "pto": {"stiffness": "cfd", "damping": "cfd"},
-            "learned": learned_spec,
-        }
-    else:
-        md["type"] = "discrete"
-        md["force_terms"] = None
-        md["learned"] = learned_spec
+    write_learned(model, reg, out_dir / "learned")
+    md = model_definition(opt, p, reg, out_dir.name)
     md["identified"] = {
         "best_trial": result["best"]["number"],
+        "cost": result["cost"],
         "cost_validation": result["best"]["cost_validation"],
         "identified_from": str(out_dir),
     }
@@ -246,6 +339,12 @@ def log_result(result):
         b["cost_validation"], b["cost_test"], result["n_trials"], result["n_failed"],
     )
     log.info("  best params: %s", b["params"])
+    log.info("  best model simulated x NRMSE: %s", result["best_response"])
+    for g, m in result["metrics"].items():
+        if m["mean"]:
+            log.info("  HIVE metrics %s (mean of %d case(s)): nrmse_true_x %.4g, rel_error_mean_Pabs %.4g",
+                     g, len(m["per_case"]), m["mean"].get("nrmse_true_x", np.nan),
+                     m["mean"].get("rel_error_mean_Pabs", np.nan))
 
 
 # %% OPTIMIZER — SAVE DATA
@@ -255,8 +354,11 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
     rows = []
     for r in grids_by_method["trials"]:
         row = {"number": r["number"], "status": r["status"], **{f"hp.{k}": v for k, v in r["params"].items()}}
-        row.update({k: r.get(k) for k in ("cost", "cost_train", "cost_validation", "cost_test",
-                                           "n_features", "n_terms", "n_samples", "rank", "cond", "time", "error")})
+        row.update({k: r.get(k) for k in (
+            "cost", "cost_train", "cost_validation", "cost_test",
+            "onestep_train", "onestep_validation", "onestep_test",
+            "response_train", "response_validation", "response_test",
+            "n_features", "n_terms", "n_samples", "rank", "cond", "time", "error")})
         rows.append(row)
     pd.DataFrame(rows).to_csv(data_dir / "trials.csv", index=False)
     for split, preds in grids_by_method["predictions"].items():
@@ -264,6 +366,12 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
             pd.DataFrame({"t": pr["t"], "y": pr["y"], "y_hat": pr["y_hat"]}).to_csv(
                 data_dir / f"onestep_{split}_{pr['label']}.csv", index=False
             )
+    # simulated responses of the best model, one per case
+    for label, sim in simruns_by_method["best"].items():
+        sim.save(data_dir, name=label, suffix="simulation")
+    rows = [{"group": g, "case": c, **sc} for g, m in result["metrics"].items() for c, sc in m["per_case"].items()]
+    if rows:
+        pd.DataFrame(rows).to_csv(data_dir / "metrics.csv", index=False)
 
 
 # %% PLOTS
@@ -345,8 +453,34 @@ def plot_fit(data, simruns_by_method, result, grids_by_method, save_path):
     Plotter._save(fig, save_path, "identify", "fit")
 
 
+def plot_response(data, simruns_by_method, result, grids_by_method, save_path):
+    """Best model simulated x against the CFD, one panel per case (60 s
+    after the time margin)."""
+    sims, refs = simruns_by_method["best"], grids_by_method["references"]
+    tw, _ = grids_by_method["margins"]
+    labels = [l for g in ("train_validation", "test") for l in grids_by_method["groups"][g]]
+    fig, axs = plt.subplots(len(labels), 1, figsize=(12, 2.8 * len(labels)), squeeze=False)
+    for ax, label in zip(axs[:, 0], labels):
+        sim, ds = sims[label].dataset, refs[label].dataset
+        t0 = ds["t"].iloc[0] + tw
+        w = (ds["t"] >= t0) & (ds["t"] <= t0 + 60)
+        ws = (sim["t"] >= t0) & (sim["t"] <= t0 + 60)
+        ax.plot(ds["t"][w], ds["x"][w], color="0.15", lw=1.4, label="CFD")
+        group = "test" if label in grids_by_method["groups"]["test"] else "train + validation"
+        ax.plot(sim["t"][ws], sim["x"][ws], color=_SPLIT_COLORS["test" if group == "test" else "train"],
+                lw=1.0, label=f"{result['model']} {result['structure']}")
+        sc = result["metrics"].get("test" if group == "test" else "train_validation", {}).get("per_case", {}).get(label, {})
+        tag = "diverged" if sims[label].stopped_early else f"nrmse_true_x {sc.get('nrmse_true_x', np.nan):.3g}"
+        ax.set_title(f"{group}: {label}  ({tag})", fontsize=9, loc="left")
+        ax.set_ylabel("x [m]"); ax.grid(True, alpha=0.3); ax.legend(fontsize=8, loc="upper right")
+    axs[-1, 0].set_xlabel("t [s]")
+    fig.tight_layout()
+    Plotter._save(fig, save_path, "identify", "response")
+
+
 PLOT_DISPATCH = {
     "search": plot_search,
     "hyperparameters": plot_hyperparameters,
     "fit": plot_fit,
+    "response": plot_response,
 }
