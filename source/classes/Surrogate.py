@@ -98,6 +98,23 @@ def _check(p: dict):
         raise ValueError(f"hyperparameter.t_past: {sorted(extra)} not an input nor the target")
 
 
+def _window_ranges(windows: dict, dt: float, where: str) -> dict:
+    """Window ranges (bayesian) are always float seconds on the data grid:
+    step = dt by default, a multiple of dt otherwise; no log scale (a window
+    must be a whole number of samples). Lists and scalars are unchanged."""
+    out = {}
+    for s, v in windows.items():
+        if isinstance(v, dict):
+            if v.get("log"):
+                raise ValueError(f"hyperparameter.{where}.{s}: no log scale for a window (multiples of dt = {dt} s)")
+            step = float(v.get("step") or dt)
+            if abs(step / dt - round(step / dt)) > 1e-6:
+                raise ValueError(f"hyperparameter.{where}.{s}: step {step} s is not a multiple of dt = {dt} s")
+            v = {**v, "low": float(v["low"]), "high": float(v["high"]), "step": step}
+        out[s] = v
+    return out
+
+
 def make_regressor(feed, windows: dict) -> Regressor:
     """Regressor of one trial. windows: {"t_past", "t_future"} (one value each).
     Grey: the fed-back target and xddot enter without their current sample."""
@@ -298,12 +315,14 @@ def run(opt, feed, config):
     hp = p["hyperparameter"]
     space = Optimizer.flatten_space(
         {
-            "t_past": hp["t_past"],
-            "t_future": hp["t_future"] or {},
+            "t_past": _window_ranges(hp["t_past"], feed.dt, "t_past"),
+            "t_future": _window_ranges(hp["t_future"] or {}, feed.dt, "t_future"),
             "normalization": hp["normalization"],
             "specific": hp["specific"],
         }
     )
+
+    Optimizer.check_space(space, hp["search"])
 
     def objective(params):
         reg, model = _fit(feed, cls, params)

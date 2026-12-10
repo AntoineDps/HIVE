@@ -79,7 +79,7 @@
     "horizon": null
   },
   "tracking": {
-    "mlflow": false,
-    "experiment": null
+    "mlflow": true,
+    "experiment": "hive_tests"
   }
 }

@@ -455,7 +455,7 @@ Entries are handled folders under `data/handled/` (every wave of the folder) or 
 
 | Field | Description |
 |---|---|
-| `search` | `"none"`: every hyperparameter one value, one trial · `"grid"`: every combination of the lists · `"bayesian"`: Optuna TPE, `n_trials` trials; a list is a categorical choice, `{"low", "high", "log", "step"}` a range |
+| `search` | `"none"`: every hyperparameter one value, one trial · `"grid"`: every combination of the lists · `"bayesian"`: Optuna TPE (seed 0), `n_trials` trials. Every hyperparameter (`t_past.<signal>`, `t_future.eta`, `normalization`, `specific.<name>`) takes a value (fixed), a list (categorical choice, the only form for `"grid"`) or, with `"bayesian"` only, a range `{"low", "high", "step", "log"}`: integer when `low`, `high` (and `step`) are integers, float otherwise; uniform prior, `"step"` = grid of the range, `"log": true` = uniform in log (needs `low` > 0, no `step`). A window range is always float seconds on the data grid (`step` = `dt` by default, a multiple of `dt`, no log). Checked before the search |
 | `n_trials` | number of trials of `"bayesian"` (`null` otherwise) |
 | `cost` | validation cost that selects: `"target"` = one-step NRMSE of the target · `"response"` = NRMSE of the simulated \(x\) against the CFD (a diverged simulation fails the trial) |
 | `t_past` | `{signal: seconds}` past window of every input, plus (grey) the target for output feedback (0 = no feedback). Multiples of the data `dt` |

@@ -212,6 +212,30 @@ class Optimizer:
 
     # %% HYPERPARAMETER SEARCH (scheme-agnostic, used by Surrogate)
 
+    RANGE_KEYS = {"low", "high", "step", "log"}
+
+    @staticmethod
+    def check_space(flat: dict, method: str):
+        """Clear errors before the search: ranges ({"low", "high", "step",
+        "log"}) only with bayesian, low < high, log and step not together
+        (Optuna), log needs low > 0, a list needs at least one value."""
+        for n, s in flat.items():
+            if isinstance(s, list) and not s:
+                raise ValueError(f"hyperparameter {n}: empty list")
+            if not isinstance(s, dict):
+                continue
+            if method != "bayesian":
+                raise ValueError(f"hyperparameter {n}: a range {s} needs search 'bayesian' (grid: give a list)")
+            bad = set(s) - Optimizer.RANGE_KEYS
+            if bad or not {"low", "high"} <= set(s):
+                raise ValueError(f"hyperparameter {n}: a range has keys low, high, step (optional), log (optional); got {s}")
+            if not s["low"] < s["high"]:
+                raise ValueError(f"hyperparameter {n}: low < high needed, got {s}")
+            if s.get("log") and s.get("step"):
+                raise ValueError(f"hyperparameter {n}: log and step cannot be combined (Optuna), got {s}")
+            if s.get("log") and s["low"] <= 0:
+                raise ValueError(f"hyperparameter {n}: log scale needs low > 0, got {s}")
+
     @staticmethod
     def flatten_space(space: dict, prefix: str = "") -> dict:
         """
