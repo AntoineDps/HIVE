@@ -153,6 +153,129 @@ class Optimizer:
             result = result.clip(self.t_warmup, self.t_causal)
         return result
 
+    # %% HYPERPARAMETER SEARCH (scheme-agnostic, used by Surrogate)
+
+    @staticmethod
+    def flatten_space(space: dict, prefix: str = "") -> dict:
+        """
+        Nested hyperparameter dict -> {"a.b": spec}. A spec is a scalar (fixed
+        value), a list (choices) or {"low", "high", "log", "step"} (range,
+        bayesian only; log and step optional). Nested plain dicts are walked.
+        """
+        flat = {}
+        for k, v in space.items():
+            name = f"{prefix}{k}"
+            if isinstance(v, dict) and not ({"low", "high"} <= set(v)):
+                flat.update(Optimizer.flatten_space(v, name + "."))
+            else:
+                flat[name] = v
+        return flat
+
+    @staticmethod
+    def unflatten(params: dict) -> dict:
+        out = {}
+        for name, v in params.items():
+            d = out
+            *path, last = name.split(".")
+            for p in path:
+                d = d.setdefault(p, {})
+            d[last] = v
+        return out
+
+    @staticmethod
+    def search(space: dict, method: str, objective, n_trials=None, on_trial=None, seed=0):
+        """
+        Minimise objective(params) over a hyperparameter space.
+
+        space     : flat {name: spec} (flatten_space)
+        method    : "none" (scalars only, one trial) | "grid" (every
+                    combination of the lists) | "bayesian" (Optuna TPE,
+                    n_trials; list = categorical, range dict = float/int)
+        objective : params (nested dict) -> {"cost": float, ...extra values}.
+                    An exception fails the trial (logged, cost inf): a too
+                    large model, a diverging simulation.
+        on_trial  : optional callback(record) after each trial (tracking).
+        Returns (records, best): one record per trial {"number", "params"
+        (flat), "status" ok | failed, "cost", "error", "time", ...extras},
+        best = the ok record of lowest cost.
+        """
+        import itertools
+        import math
+        import time as _time
+
+        ranges = [n for n, s in space.items() if isinstance(s, dict)]
+        lists = [n for n, s in space.items() if isinstance(s, list)]
+        if method == "none" and (ranges or lists):
+            raise ValueError(f"search 'none': every hyperparameter must be one value, got lists/ranges for {ranges + lists}")
+        if method == "grid" and ranges:
+            raise ValueError(f"search 'grid': ranges {ranges} need 'bayesian' (give lists)")
+        if method == "bayesian" and not (isinstance(n_trials, int) and n_trials > 0):
+            raise ValueError("search 'bayesian': n_trials must be a positive integer")
+        if method not in ("none", "grid", "bayesian"):
+            raise ValueError(f"search must be 'none', 'grid' or 'bayesian', got {method!r}")
+
+        records = []
+
+        def _evaluate(flat):
+            rec = {"number": len(records), "params": dict(flat)}
+            t0 = _time.perf_counter()
+            try:
+                res = objective(Optimizer.unflatten(flat))
+                rec.update(res)
+                rec["status"] = "ok" if math.isfinite(res["cost"]) else "failed"
+                rec["error"] = None if rec["status"] == "ok" else "non-finite cost"
+            except Exception as e:  # noqa: BLE001 -- a failed trial must not stop the search
+                rec.update(status="failed", cost=float("inf"), error=f"{type(e).__name__}: {e}")
+            rec["time"] = _time.perf_counter() - t0
+            records.append(rec)
+            log.info(
+                "  trial %d %s cost=%.4g %s%s",
+                rec["number"], rec["status"], rec["cost"],
+                {k: v for k, v in flat.items() if k in ranges + lists},
+                f"  ({rec['error']})" if rec["error"] else "",
+            )
+            if on_trial is not None:
+                on_trial(rec)
+            return rec["cost"]
+
+        if method in ("none", "grid"):
+            names = list(space)
+            choices = [space[n] if isinstance(space[n], list) else [space[n]] for n in names]
+            n_total = math.prod(len(c) for c in choices)
+            log.info("search %s: %d trial(s)", method, n_total)
+            for combo in itertools.product(*choices):
+                _evaluate(dict(zip(names, combo)))
+        else:
+            import optuna
+
+            optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+            def _optuna_obj(trial):
+                flat = {}
+                for n, s in space.items():
+                    if isinstance(s, list):
+                        flat[n] = trial.suggest_categorical(n, s)
+                    elif isinstance(s, dict):
+                        lo, hi = s["low"], s["high"]
+                        if all(isinstance(v, int) for v in (lo, hi)) and isinstance(s.get("step", 1), int):
+                            flat[n] = trial.suggest_int(n, lo, hi, step=s.get("step", 1), log=bool(s.get("log", False)))
+                        else:
+                            flat[n] = trial.suggest_float(n, lo, hi, step=s.get("step"), log=bool(s.get("log", False)))
+                    else:
+                        flat[n] = s
+                return _evaluate(flat)
+
+            log.info("search bayesian: %d trial(s)", n_trials)
+            study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=seed))
+            study.optimize(_optuna_obj, n_trials=n_trials)
+
+        ok = [r for r in records if r["status"] == "ok"]
+        if not ok:
+            raise RuntimeError("search: every trial failed (see the log)")
+        best = min(ok, key=lambda r: r["cost"])
+        log.info("search best: trial %d cost=%.4g", best["number"], best["cost"])
+        return records, best
+
     # %% DISPATCH
 
     def run(self, feed, config):
