@@ -10,6 +10,7 @@
   "force_terms": {
     "restoring": "nonlinear_eta_z0_x",
     "radiation": "state_space",
+    "added_mass": "bem_inf",
     "fk": "linear_conv",
     "diffraction": "linear_conv",
     "pressure_field": null,

@@ -10,6 +10,7 @@
   "force_terms": {
     "restoring": "nonlinear_eta",
     "radiation": null,
+    "added_mass": null,
     "fk": {
       "type": "cfd",
       "force": "fhd_nl_eta_r"

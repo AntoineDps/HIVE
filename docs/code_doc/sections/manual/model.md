@@ -23,6 +23,7 @@ This is an example of `model.json` for a linear WEC (linear restoring, radiation
   "force_terms": {
     "restoring": "linear",
     "radiation": "state_space",
+    "added_mass": "bem_inf",
     "fk": "linear_conv",
     "diffraction": "linear_conv",
     "pressure_field": null,
@@ -43,18 +44,19 @@ This is an example of `model.json` for a linear WEC (linear restoring, radiation
 | `identified` | `dict` | With `drag: "viscous"` | Parameters written by `run_identify` (`c_v`, method, metric, …) |
 | `learned/` | folder | With a `learned` term or a discrete model | Learner and regressor files written by `run_identify` (scheme `surrogate`), next to `model.json` |
 
-The equation of motion is \((m + m_\infty)\,\ddot{x} = \sum F\), with \(m\) the body mass and \(m_\infty\) the infinite-frequency added mass (only with a radiation `state_space` term).
+The equation of motion is \((m + m_\infty)\,\ddot{x} = \sum F\), with \(m\) the body mass and \(m_\infty\) the infinite-frequency added mass (only with the `added_mass` term: the force \(-m_\infty\ddot{x}\) depends on \(\ddot{x}\) itself, so it is moved to the left-hand side).
 
 ---
 
 ## `force_terms`
 
-Eight categories, **all keys required**, each holding at most one term: `null` means no term. A missing or unknown key is an error.
+Nine categories, **all keys required**, each holding at most one term: `null` means no term. A missing or unknown key is an error.
 
 | Key | Physics |
 |---|---|
 | [`restoring`](#restoring) | Static (hydrostatic) pressure, including gravity |
-| [`radiation`](#radiation) | Radiation damping and added mass |
+| [`radiation`](#radiation) | Radiation damping (memory) |
+| [`added_mass`](#added_mass) | Infinite-frequency added mass |
 | [`fk`](#fk) | Froude-Krylov: dynamic pressure of the incident wave |
 | [`diffraction`](#diffraction) | Scattered wave (linear) |
 | [`pressure_field`](#pressure_field) | Static + dynamic incident pressure in one panel integration (full nonlinear Froude-Krylov) |
@@ -93,7 +95,15 @@ V_sub: submerged volume below the free surface. A_WP: waterplane area at the fre
 
 | Option | Formula | Method | Columns |
 |---|---|---|---|
-| `"state_space"` | F = −(Cr·z + Dr·ẋ), matrices from `HydroSphere`, added mass `ma_inf` folded into the left-hand side (m + ma_inf)·ẍ | state space, radiation states z integrated with the body | `fr_damp` (damping/memory part), `fr_lin` = `fr_damp` − ma_inf·ẍ (total, output only) |
+| `"state_space"` | F = −(Cr·z + Dr·ẋ), matrices from `HydroSphere`, damping and memory part only (the added mass is the term `added_mass`) | state space, radiation states z integrated with the body | `fr_damp` (damping/memory part), `fr_lin` = `fr_damp` − ma_inf·ẍ (total with `added_mass`, output only) |
+
+### `added_mass`
+
+| Option | Formula | Method | Columns |
+|---|---|---|---|
+| `"bem_inf"` | F = −ma_inf·ẍ, ma_inf = BEM added mass at infinite frequency (`HydroSphere`) | implicit: moved to the left-hand side, (m + ma_inf)·ẍ = ΣF | in `fr_lin` and `F_rad` (output only) |
+
+A linear radiation model is `radiation: "state_space"` with `added_mass: "bem_inf"` (every physics model of `source/models/` before 12/2026). Without `added_mass`, the left-hand side mass is m.
 
 #### Radiation passivity
 

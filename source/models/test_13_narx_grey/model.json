@@ -10,6 +10,7 @@
   "force_terms": {
     "restoring": "nonlinear_eta",
     "radiation": null,
+    "added_mass": null,
     "fk": null,
     "diffraction": null,
     "pressure_field": null,

@@ -88,6 +88,7 @@ MODEL_TYPES = ("physics", "discrete")
 FORCE_TERM_KEYS = (
     "restoring",
     "radiation",
+    "added_mass",
     "fk",
     "diffraction",
     "pressure_field",
@@ -658,7 +659,8 @@ class DiscreteModel:
 
 class Model:
     """
-    Equation of motion: (m + ma_inf)*xddot = sum(forces).
+    Equation of motion: (m + ma_inf)*xddot = sum(forces), ma_inf > 0 only
+    with the force term added_mass (-ma_inf*xddot moved to the left).
     Linear vs weakly nonlinear = same class, different restoring term.
     """
 
@@ -884,6 +886,7 @@ class Model:
 
         rest_type, rest_p = term_spec(ft.get("restoring"))
         rad_type, rad_p = term_spec(ft.get("radiation"))
+        am_type, _ = term_spec(ft.get("added_mass"))
         fk_type, fk_p = term_spec(ft.get("fk"))
         diff_type, diff_p = term_spec(ft.get("diffraction"))
         pf_type, pf_p = term_spec(ft.get("pressure_field"))
@@ -1033,7 +1036,6 @@ class Model:
                 name="fr_damp",
             )
             forces.append(radiation_term)
-            ma_inf = hydro_sphere.ma_inf
             n_radiation_states = rad_ss["Ar"].shape[0]
         elif rad_type == "cfd":
             forces.append(_cfd(rad_p, "radiation cfd"))
@@ -1043,6 +1045,13 @@ class Model:
             )
 
         _tag(i0, "rad")
+
+        # added mass: force -ma_inf*xddot, implicit in xddot, so it is moved
+        # to the left-hand side: (m + ma_inf)*xddot = sum(forces)
+        if am_type == "bem_inf":
+            ma_inf = hydro_sphere.ma_inf
+        elif am_type is not None:
+            raise ValueError(f"Unknown added_mass '{am_type}'. Available: bem_inf")
 
         def _conv(irf, interp_key, name):
             """Linear convolution of the measured eta with a BEM IRF."""
