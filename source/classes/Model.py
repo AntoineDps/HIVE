@@ -608,6 +608,42 @@ class Model:
         )
         return out
 
+    def forces_on_motion(self, t, x, xdot, exclude_roles=("pto",)):
+        """
+        Sum of the force terms evaluated along a prescribed motion (e.g. the
+        CFD x, xdot), inputs interpolated, terms whose role is in
+        exclude_roles left out. Radiation states are integrated from xdot
+        with RK4, input linear between samples (as DataHandle.processData),
+        started at 0: the first t_warmup s are not valid.
+        Used by the grey surrogate target (DDFeed): the force left for the
+        learned term once the physics terms are known.
+        """
+        t = np.asarray(t, dtype=float)
+        n = len(t)
+        X = np.zeros((n, 2 + self.n_radiation_states))
+        X[:, 0], X[:, 1] = x, xdot
+        rt = self.radiation_term
+        if rt is not None:
+            z = np.zeros((n, self.n_radiation_states))
+            for k in range(1, n):
+                h = t[k] - t[k - 1]
+                u0, u1 = X[k - 1, 1], X[k, 1]
+                uh = 0.5 * (u0 + u1)
+                k1 = rt.Ar @ z[k - 1] + rt.Br * u0
+                k2 = rt.Ar @ (z[k - 1] + 0.5 * h * k1) + rt.Br * uh
+                k3 = rt.Ar @ (z[k - 1] + 0.5 * h * k2) + rt.Br * uh
+                k4 = rt.Ar @ (z[k - 1] + h * k3) + rt.Br * u1
+                z[k] = z[k - 1] + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+            X[:, 2:] = z
+        total = np.zeros(n)
+        for force in self.forces:
+            if force.role in exclude_roles:
+                continue
+            total += np.array(
+                [float(np.squeeze(force.compute(ti, Xi, interpolate=True))) for ti, Xi in zip(t, X)]
+            )
+        return total
+
     @classmethod
     def from_config(
         cls,
