@@ -14,6 +14,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`. Each run wri
 | test 7 | `test_7_ncomp` | `nlfk_syn_ncomp_all`, `RK4 0.05 linlinlin` |
 | test 11 | `test_11_viscous` | CFD |
 | test 12 | `test_12_physics_mwave` | CFD |
+| test 15 | `test_15_surrogate` | CFD |
 
 ## test 2: physics-based model comparison
 
@@ -119,3 +120,18 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`. Each run wri
   "reference": "cfd"
 }
 ```
+
+## test 15: surrogate models against the linear model
+
+Metrics and report of [validate test 15](test_validate.md#test-15-surrogate-models-against-the-linear-model) (linear model and surrogates, six CFD waves). Takes about 1.5 min.
+
+`test_15_metric.json`:
+
+```json
+{
+  "validated_case": "test_15_surrogate",
+  "variable": [],
+  "reference": "cfd"
+}
+```
+
