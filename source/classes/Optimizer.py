@@ -159,7 +159,7 @@ class Optimizer:
         PTO gains of the case, initial state = CFD state at t0 (as
         run_validate), solver = self.solver_cfg (None: discrete model, its
         training dt). Stops early when the motion
-        diverges (non-finite or |x| > 4 r): SimRun.stopped_early.
+        diverges (SimRun.divergence_stop): SimRun.stopped_early.
         model_dir: model folder (learned term files). clip: trim to the
         model's time margins (Model.compute_time_margins).
         """
@@ -181,11 +181,6 @@ class Optimizer:
             method, dt = self.solver_cfg["method"], self.solver_cfg["dt"]
         else:
             method, dt = "discrete", model.dt
-        x_max = 4 * self.hydro_sphere.r
-
-        def _diverged(t, X, eta_val):
-            return not (abs(X[0]) <= x_max and abs(X[1]) < 1e3)
-
         result = SimRun.simulate(
             model,
             get_solver(method),
@@ -197,7 +192,7 @@ class Optimizer:
             x0=float(ds["x"].iloc[0]),
             xdot0=float(ds["xdot"].iloc[0]),
             label=label,
-            early_stop_fn=_diverged,
+            early_stop_fn=SimRun.divergence_stop(self.hydro_sphere.r),
         )
         # timing columns, as run_validate (read by Metric)
         result.dataset["sim_time"] = result.sim_time

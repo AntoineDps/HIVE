@@ -201,6 +201,21 @@ class SimRun:
         run.stopped_early = stopped_early
         return run
 
+    # divergence: |x| beyond DIVERGENCE_FACTOR body radii, or a non-finite state
+    DIVERGENCE_FACTOR = 4.0
+
+    @staticmethod
+    def divergence_stop(r: float):
+        """early_stop_fn of simulate that stops a diverging run: non-finite x
+        or xdot, or |x| > DIVERGENCE_FACTOR * r (r: body radius). The run then
+        has stopped_early = True and ends at the divergence."""
+        x_max = SimRun.DIVERGENCE_FACTOR * r
+
+        def _stop(t, X, eta_val):
+            return not (np.isfinite(X[0]) and np.isfinite(X[1]) and abs(X[0]) <= x_max)
+
+        return _stop
+
     def clip(self, t_warmup: float = 0.0, t_causal: float = 0.0) -> "SimRun":
         """
         Return a new SimRun with the dataset trimmed to the physically valid window:

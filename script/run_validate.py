@@ -438,6 +438,7 @@ def main():
     ]
 
     n_failed = 0
+    n_diverged = 0
     depth_checked = set()
 
     pbar = tqdm(combos, unit="run", miniters=1, dynamic_ncols=True)
@@ -498,9 +499,22 @@ def main():
                 x0=x0,
                 xdot0=xdot0,
                 label=label,
+                # stop a diverging run (SimRun.divergence_stop): saved up to
+                # the divergence, column t_diverged, no metric (run_metric)
+                early_stop_fn=SimRun.divergence_stop(hs.r) if hs is not None else None,
             )
-            # clip to physically valid window (excitation + radiation margins)
-            if t_warmup > 0 or t_causal > 0:
+            diverged = result.stopped_early
+            if diverged:
+                t_div = float(result.dataset["t"].iloc[-1])
+                result.dataset["t_diverged"] = t_div
+                n_diverged += 1
+                tqdm.write(f"  DIVERGED: {label} | {run['group'][:40]} at t = {t_div:.2f} s")
+                log.warning("Run diverged [%s | %s] at t = %.2f s: saved up to the divergence",
+                            label, run["group"], t_div)
+            # clip to physically valid window (excitation + radiation margins);
+            # a diverged run is kept whole up to the divergence (no metric on it,
+            # and it may diverge inside the warm-up)
+            if (t_warmup > 0 or t_causal > 0) and not diverged:
                 result = result.clip(t_warmup=t_warmup, t_causal=t_causal)
 
             # timing metric -- computed here, stored as constant CSV columns
@@ -520,7 +534,7 @@ def main():
             tqdm.write(f"  FAILED: {label} -- {e}")
             log.error("Run failed [%s]: %s", label, e, exc_info=True)
 
-    log.info("Simulated: %d/%d succeeded", len(combos) - n_failed, len(combos))
+    log.info("Simulated: %d/%d succeeded (%d diverged)", len(combos) - n_failed, len(combos), n_diverged)
 
     if n_failed == len(combos):
         log.error("No successful simulations.")

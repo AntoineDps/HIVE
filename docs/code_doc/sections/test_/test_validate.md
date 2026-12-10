@@ -580,5 +580,5 @@ Expected (12/2026, handled data of `main`): x NRMSE (`nrmse_true_x`) per wave
 | Te 8.47 Hs 1.88 | 0.604 | 0.617 | 1.894 |
 | Te 8.48 Hs 2.88 | 0.554 | 0.542 | diverges |
 
-The black surrogate diverges on the 8 s, H 3 m wave (outside its training range): run_metric leaves its metrics out and the time series plots of that wave fail.
+The black surrogate diverges on the 8 s, H 3 m wave (outside its training range) at t = 63 s, 3 s after the record start: the log reads `Simulated: 18/18 succeeded (1 diverged)` and the CSV holds the run up to 63 s with the column `t_diverged`.
 

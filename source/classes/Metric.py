@@ -371,6 +371,14 @@ class Metric:
 
             for simrun in info["models"]:
                 label = simrun.label
+                # diverged run (run_validate): no metric, only the flag and the
+                # divergence time; left out of the curves (corr, phase, spectra, peaks)
+                if "t_diverged" in simrun.dataset.columns:
+                    t_div = float(simrun.dataset["t_diverged"].iloc[0])
+                    scalars[label] = {"diverged": 1.0, "t_diverged": t_div}
+                    log.warning("Metrics [%s / %s]: diverged at t = %.2f s, no metric",
+                                group, label, t_div)
+                    continue
                 try:
                     scalars[label] = _compute_scalars(simrun, ref, t_s, t_e)
                 except Exception as e:
