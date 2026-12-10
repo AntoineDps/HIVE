@@ -12,7 +12,7 @@ The available validate model tests are listed and summarized in the table below:
 | test 7 | number of wave components for nonlinear FK | synthetic wave | "nlfk_syn_ncomp_5", "nlfk_syn_ncomp_10", "nlfk_syn_ncomp_30", "nlfk_syn_ncomp_all" | r5_m40.pkl |
 | test 11 | identified viscous drag | test_0_handle_case | "lin", "nlr_eta_z0", "nlfk_x", "test_9_viscous_lin", "test_10a_viscous_nlr", "test_10b_viscous_nlfk_x" | r5_m40.pkl |
 | test 12 | physics-based models on two waves | test_1_handle_mcase | "lin", "nlr_eta_z0", "nlfk_x" | r5_m40.pkl |
-| test 15 | surrogate models against the linear model | all_cases | "lin", "test_13_narx_grey", "test_14_narx_black" | r5_m40.pkl |
+| test 15 | surrogate models against the linear model | all_cases | "lin", "test_13_narx_grey", "test_14_narx_black", "test_18_nn_grey" | r5_m40.pkl |
 
 Run with `python -m script.run_validate --case <test>.json`, then the metric of [test metric](test_metric.md).
 
@@ -521,6 +521,7 @@ This test compares the identified surrogate models with the linear model on the 
 |---|---|---|
 | `test_13_narx_grey` | [identify test 13](test_identify.md#test-13-grey-narx-surrogate) | the 6.5 s, H 2 m wave (`test_0_handle_case`, its last 20 % as validation) |
 | `test_14_narx_black` | [identify test 14](test_identify.md#test-14-black-narx-surrogate) | 6.5 s H 2 m and 5 s H 3 m waves (validation 6.5 s H 3 m) |
+| `test_18_nn_grey` | [identify test 18](test_identify.md#test-18-grey-nn-surrogate-three-networks) (best: mlp) | as test 13 |
 
 The other waves are unseen by the surrogate. The surrogates run at the `dt` of their training (0.05 s); the black model uses the `discrete` solver whatever the solver of the run.
 
@@ -537,6 +538,9 @@ The other waves are unseen by the surrogate. The surrogates run at the `dt` of t
     },
     {
       "name": "test_14_narx_black"
+    },
+    {
+      "name": "test_18_nn_grey"
     }
   ],
   "wave_sources": [
@@ -571,14 +575,14 @@ The other waves are unseen by the surrogate. The surrogates run at the `dt` of t
 
 Expected (12/2026, handled data of `main`): x NRMSE (`nrmse_true_x`) per wave
 
-| wave | lin | test_13_narx_grey | test_14_narx_black |
-|---|---|---|---|
-| Te 5.80 Hs 2.00 | 0.641 | 0.593 | 0.399 |
-| Te 5.74 Hs 2.89 | 0.564 | 0.540 | 0.366 |
-| Te 7.36 Hs 2.00 | 0.569 | 0.558 | 0.448 |
-| Te 7.04 Hs 2.95 | 0.571 | 0.523 | 0.429 |
-| Te 8.47 Hs 1.88 | 0.604 | 0.617 | 1.894 |
-| Te 8.48 Hs 2.88 | 0.554 | 0.542 | diverges |
+| wave | lin | test_13_narx_grey | test_14_narx_black | test_18_nn_grey |
+|---|---|---|---|---|
+| Te 5.80 Hs 2.00 | 0.641 | 0.593 | 0.399 | 0.912 |
+| Te 5.74 Hs 2.89 | 0.564 | 0.540 | 0.366 | 0.830 |
+| Te 7.36 Hs 2.00 | 0.569 | 0.558 | 0.448 | 0.764 |
+| Te 7.04 Hs 2.95 | 0.571 | 0.523 | 0.429 | 0.778 |
+| Te 8.47 Hs 1.88 | 0.604 | 0.617 | 1.894 | 0.726 |
+| Te 8.48 Hs 2.88 | 0.554 | 0.542 | diverges | 0.723 |
 
-The black surrogate diverges on the 8 s, H 3 m wave (outside its training range) at t = 63 s, 3 s after the record start: the log reads `Simulated: 18/18 succeeded (1 diverged)` and the CSV holds the run up to 63 s with the column `t_diverged`.
+The black surrogate diverges on the 8 s, H 3 m wave (outside its training range) at t = 63 s, 3 s after the record start: the log reads `Simulated: 24/24 succeeded (1 diverged)` and the CSV holds the run up to 63 s with the column `t_diverged`. The grey NN (mlp, response cost 0.81 on its validation) is stable on every wave but less accurate than the linear model: one training wave and a small network do not generalise; it is a code check of the NN in run_validate, not a tuned model.
 
