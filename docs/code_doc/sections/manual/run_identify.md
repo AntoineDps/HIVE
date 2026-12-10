@@ -371,6 +371,8 @@ Identifies a data-driven model from CFD runs. Two axes:
 
 Both are control oriented: the PTO force is always explicit (grey: PTO term; black: PTO force from the gains, fed back as an input).
 
+Grey target: the learned force is what the physics terms of the structure leave of the CFD fluid force. Reference choice (test 13): the nonlinear hydrostatic force as the only physics term (`restoring: "nonlinear_eta"`, buoyancy of the full submerged volume, other terms `null`, no added mass on the left-hand side), so that \(G = f_{hyd,cfd} - \rho g V_{sub}(\eta - x)\): the learned part is the whole hydrodynamic force (radiation, excitation, viscous effects).
+
 ### workflow
 
 1. `DDFeed` loads the train, validation and test cases and builds the target of each sample:
@@ -392,8 +394,8 @@ Same layout for every learner; only `hyperparameter.specific` depends on the mod
   "structure": {
     "type": "grey",
     "body": "lin",
-    "force_terms": {"restoring": "linear", "radiation": "state_space", "fk": "linear_conv",
-                    "diffraction": "linear_conv", "pressure_field": null, "drag": null},
+    "force_terms": {"restoring": "nonlinear_eta", "radiation": null, "fk": null,
+                    "diffraction": null, "pressure_field": null, "drag": null},
     "solver": {"method": "RK4", "dt": 0.05,
                "interpolation": {"restoring": "linear", "excitation": "linear", "cfd": "linear"}}
   },
@@ -407,11 +409,11 @@ Same layout for every learner; only `hyperparameter.specific` depends on the mod
   "hyperparameter": {
     "search": "grid",
     "n_trials": null,
-    "cost": "target",
-    "t_past": {"eta": [0, 0.2], "x": 0.1, "xdot": 0.1, "fhyd_cfd": [0, 0.1]},
-    "t_future": {"eta": [0, 0.2]},
+    "cost": "response",
+    "t_past": {"eta": [0.5, 1.0], "x": 0.1, "xdot": [0.1, 0.5], "fhyd_cfd": [0, 0.1]},
+    "t_future": {"eta": [0, 0.5]},
     "normalization": "zscore",
-    "specific": {"degree": [1, 2, 3]}
+    "specific": {"degree": [1, 2]}
   },
   "training": {"mode": "one_step", "horizon": null},
   "tracking": {"mlflow": false, "experiment": null}

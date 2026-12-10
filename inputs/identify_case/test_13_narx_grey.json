@@ -5,10 +5,10 @@
     "type": "grey",
     "body": "lin",
     "force_terms": {
-      "restoring": "linear",
-      "radiation": "state_space",
-      "fk": "linear_conv",
-      "diffraction": "linear_conv",
+      "restoring": "nonlinear_eta",
+      "radiation": null,
+      "fk": null,
+      "diffraction": null,
       "pressure_field": null,
       "drag": null
     },
@@ -23,21 +23,62 @@
     }
   },
   "data": {
-    "train": ["test_0_handle_case"],
-    "validation": {"cases": null, "fraction": 0.2},
-    "test": ["all_cases/Hs2p0_Te8p0_d140000_k-480000"]
+    "train": [
+      "test_0_handle_case"
+    ],
+    "validation": {
+      "cases": null,
+      "fraction": 0.2
+    },
+    "test": [
+      "all_cases/Hs2p0_Te8p0_d140000_k-480000"
+    ]
   },
   "target": "fhyd_cfd",
-  "inputs": ["eta", "x", "xdot"],
+  "inputs": [
+    "eta",
+    "x",
+    "xdot"
+  ],
   "hyperparameter": {
     "search": "grid",
     "n_trials": null,
-    "cost": "target",
-    "t_past": {"eta": [0, 0.2], "x": 0.1, "xdot": 0.1, "fhyd_cfd": [0, 0.1]},
-    "t_future": {"eta": [0, 0.2]},
+    "cost": "response",
+    "t_past": {
+      "eta": [
+        0.5,
+        1.0
+      ],
+      "x": 0.1,
+      "xdot": [
+        0.1,
+        0.5
+      ],
+      "fhyd_cfd": [
+        0,
+        0.1
+      ]
+    },
+    "t_future": {
+      "eta": [
+        0,
+        0.5
+      ]
+    },
     "normalization": "zscore",
-    "specific": {"degree": [1, 2, 3]}
+    "specific": {
+      "degree": [
+        1,
+        2
+      ]
+    }
   },
-  "training": {"mode": "one_step", "horizon": null},
-  "tracking": {"mlflow": false, "experiment": null}
+  "training": {
+    "mode": "one_step",
+    "horizon": null
+  },
+  "tracking": {
+    "mlflow": false,
+    "experiment": null
+  }
 }

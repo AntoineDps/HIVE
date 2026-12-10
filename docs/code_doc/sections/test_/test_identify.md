@@ -8,7 +8,7 @@ The available identify model tests are listed and summarized in the table below:
 | test 9 | single model viscous drag identification, all methods | test_0_handle_case | `lin` | r5_m40.pkl |
 | test 10a | viscous drag on the nonlinear restoring model | test_0_handle_case | `nlr_eta_z0` | r5_m40.pkl |
 | test 10b | viscous drag on the nonlinear FK model | test_0_handle_case | `nlfk_x` | r5_m40.pkl |
-| test 13 | grey NARX surrogate (learned force on the linear model), grid search, one-step cost | test_0_handle_case (validation: last 20 %), test: all_cases 8 s | body `lin` | r5_m40.pkl |
+| test 13 | grey NARX surrogate (learned force on the nonlinear hydrostatic model), grid search, response cost | test_0_handle_case (validation: last 20 %), test: all_cases 8 s | body `lin` | r5_m40.pkl |
 | test 14 | black NARX surrogate (discrete map), grid search, response cost | all_cases: 2 train, 1 validation, 1 test wave | body `lin` | r5_m40.pkl |
 
 Run with `python -m script.run_identify --case <test>.json`. Outputs land in `out/identified_case/<test>/`. The identified models of tests 9, 10a and 10b are validated in [test 11](test_validate.md#test-11-identified-viscous-drag), after copying each `model.json` to `source/models/<test>/model.json`.
@@ -191,11 +191,98 @@ Viscous drag identification on the nonlinear FK model, response type only. Each 
 
 ## test 13: grey NARX surrogate
 
-Grey structure on the linear model (`lin` force terms: linear restoring, radiation state space, FK and diffraction convolutions, PTO of the case): a NARX force \(G\) is learned on the residual \(f_{hyd,cfd} - m g + m_{a,\infty}\ddot x - \sum F_{physics}\). Grid of 24 trials: wave past window, output feedback (0 or 0.1 s), wave future window, degree 1–3; one-step cost (`"target"`), validation on the last 20 % of the training record, test on the 8 s wave of `all_cases`. Runs in a few seconds; the best model is then simulated on each case and scored with the HIVE metrics. Output: `out/identified_case/test_13_narx_grey/`.
+Grey structure with the nonlinear hydrostatic force as the only physics term (`restoring: "nonlinear_eta"`, buoyancy of the full submerged volume under the measured free surface; PTO of the case): the NARX force learns the rest of the fluid force, \(G = f_{hyd,cfd} - \rho g V_{sub}(\eta - x)\) (radiation, excitation, viscous effects). Grid of 32 trials: wave past window (0.5, 1 s), velocity past window (0.1, 0.5 s), output feedback (0, 0.1 s), wave future window (0, 0.5 s), degree 1–2; cost `"response"` (simulated motion, diverged trials fail), validation on the last 20 % of the training record, test on the 8 s wave of `all_cases`. Takes about 40 s. Output: `out/identified_case/test_13_narx_grey/`. Validated in [test 15](test_validate.md#test-15-surrogate-models-against-the-linear-model).
 
-`test_13_narx_grey.json`: see the example of [run_identify](../manual/run_identify.md#scheme-surrogate).
+`test_13_narx_grey.json`:
 
-Expected (12/2026, handled data of `main`): best trial = degree 3 with output feedback, one-step NRMSE ≈ 0.014 / 0.021 / 0.072 (train / validation / test). Its simulation diverges on every case: a one-step fit with output feedback is not a proof of a stable simulation (use `cost: "response"`). With a target consistent with the motion (\(m\ddot x + m g - f_{pto}\)), the response cost selects a stable ARX that improves on `lin` (x NRMSE 0.22 vs 0.57 on the training wave).
+```json
+{
+  "scheme": "surrogate",
+  "model": "narx",
+  "structure": {
+    "type": "grey",
+    "body": "lin",
+    "force_terms": {
+      "restoring": "nonlinear_eta",
+      "radiation": null,
+      "fk": null,
+      "diffraction": null,
+      "pressure_field": null,
+      "drag": null
+    },
+    "solver": {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    }
+  },
+  "data": {
+    "train": [
+      "test_0_handle_case"
+    ],
+    "validation": {
+      "cases": null,
+      "fraction": 0.2
+    },
+    "test": [
+      "all_cases/Hs2p0_Te8p0_d140000_k-480000"
+    ]
+  },
+  "target": "fhyd_cfd",
+  "inputs": [
+    "eta",
+    "x",
+    "xdot"
+  ],
+  "hyperparameter": {
+    "search": "grid",
+    "n_trials": null,
+    "cost": "response",
+    "t_past": {
+      "eta": [
+        0.5,
+        1.0
+      ],
+      "x": 0.1,
+      "xdot": [
+        0.1,
+        0.5
+      ],
+      "fhyd_cfd": [
+        0,
+        0.1
+      ]
+    },
+    "t_future": {
+      "eta": [
+        0,
+        0.5
+      ]
+    },
+    "normalization": "zscore",
+    "specific": {
+      "degree": [
+        1,
+        2
+      ]
+    }
+  },
+  "training": {
+    "mode": "one_step",
+    "horizon": null
+  },
+  "tracking": {
+    "mlflow": false,
+    "experiment": null
+  }
+}
+```
+
+Expected (12/2026, handled data of `main`): 24 of 32 trials diverge; best = ARX (degree 1) with 1 s wave past, 0.5 s wave future, 0.5 s velocity past and output feedback; simulated x NRMSE ≈ 0.55 / 0.59 / 0.62 (train / validation / test), close to `lin`.
 
 ## test 14: black NARX surrogate
 
