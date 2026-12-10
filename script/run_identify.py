@@ -63,7 +63,7 @@ log = logging.getLogger(__name__)
 class IdentifyConfig:
     scheme: str
     waves_train: list
-    base_model: str
+    base_model: object  # model folder name, or a model definition (surrogate: body only)
     scheme_params: dict
     solver: dict
 
@@ -136,9 +136,12 @@ def _check_base_model(name):
 
 
 def _load_surrogate(raw: dict) -> IdentifyConfig:
-    """Surrogate config -> IdentifyConfig: base_model = structure.body,
-    waves_train = data.train, solver = structure.solver (grey), scheme_params =
-    the whole config."""
+    """Surrogate config -> IdentifyConfig: base_model = a body-only model
+    definition from structure.body (HydroSphere pkl name, all force terms
+    null), waves_train = data.train, solver = structure.solver (grey),
+    scheme_params = the whole config. Grey structure.force_terms lists the
+    physics terms of the solver only; it is completed with null for the
+    other categories."""
     from source.classes.Model import FORCE_TERM_KEYS
 
     _check_keys(raw, SURROGATE_KEYS, "identify config (surrogate)")
@@ -147,21 +150,43 @@ def _load_surrogate(raw: dict) -> IdentifyConfig:
     _check_keys(raw["data"]["validation"], {"cases", "fraction"}, "data.validation")
     st = raw["structure"]
     if st["type"] == "grey":
-        _check_keys(st["force_terms"], set(FORCE_TERM_KEYS) - {"pto", "learned"}, "structure.force_terms")
+        physics_keys = [k for k in FORCE_TERM_KEYS if k not in ("pto", "learned")]
+        ft = st["force_terms"]
+        unknown = set(ft or {}) - set(physics_keys) if isinstance(ft, dict) else None
+        if unknown is None or unknown:
+            raise ValueError(
+                f"structure.force_terms: a dict of the physics terms in the solver, keys among "
+                f"{physics_keys} (missing = not included); got {ft!r}"
+            )
+        st["force_terms"] = {k: ft.get(k) for k in physics_keys}
         _check_keys(st["solver"], SOLVER_KEYS, "structure.solver")
     elif st["type"] == "black":
         if st["force_terms"] is not None or st["solver"] is not None:
             raise ValueError("structure black: force_terms and solver must be null")
     else:
         raise ValueError(f"structure.type must be 'grey' or 'black', got {st['type']!r}")
-    _check_base_model(st["body"])
+    pkl = st["body"]
+    if not isinstance(pkl, str) or not (MODEL_DIR / "bem" / pkl / f"{pkl}.pkl").is_file():
+        raise ValueError(
+            f"structure.body {pkl!r}: name of a HydroSphere pickle, "
+            f"source/models/bem/<name>/<name>.pkl (body geometry, mass, BEM data)"
+        )
     return IdentifyConfig(
         scheme=raw["scheme"],
         waves_train=raw["data"]["train"],
-        base_model=st["body"],
+        base_model={
+            "name": f"body_{pkl}",
+            "type": "physics",
+            "body": {"hydro_sphere_pkl": pkl},
+            "force_terms": {k: None for k in FORCE_TERM_KEYS},
+        },
         scheme_params=raw,
         solver=st["solver"],
     )
+
+
+def _base_name(base) -> str:
+    return base["name"] if isinstance(base, dict) else base
 
 
 def load_config(path: Path) -> IdentifyConfig:
@@ -208,7 +233,7 @@ def main():
     log.info(
         "scheme='%s'  base='%s'  output='%s'",
         config.scheme,
-        config.base_model,
+        _base_name(config.base_model),
         output_name,
     )
 
@@ -240,7 +265,7 @@ def main():
     log.info(
         "scheme='%s'  base='%s'  output='%s'",
         config.scheme,
-        config.base_model,
+        _base_name(config.base_model),
         output_name,
     )
 
@@ -268,7 +293,7 @@ def main():
             log.info(
                 "scheme='%s'  base='%s'  output='%s'",
                 config.scheme,
-                config.base_model,
+                _base_name(config.base_model),
                 output_name,
             )
         elif answer == "2":
@@ -291,7 +316,7 @@ def main():
             log.info(
                 "scheme='%s'  base='%s'  output='%s'",
                 config.scheme,
-                config.base_model,
+                _base_name(config.base_model),
                 output_name,
             )
             log.info("New output folder: %s", output_name)

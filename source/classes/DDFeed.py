@@ -82,7 +82,7 @@ class DDFeed:
     Attributes populated by prep() are scheme-dependent.
     For Viscous_drag: per_case, global_regressor, global_residual.
     For Pi_gain: cases
-    For Surrogate: segments, structure, target, m, ma_inf (prep_surrogate)
+    For Surrogate: segments, structure, target (prep_surrogate)
     """
 
     def __init__(
@@ -129,8 +129,9 @@ class DDFeed:
                      Validation by cases, or the last fraction f of every
                      training record (in time: the lag windows never mix the
                      two parts).
-        target    : grey: CFD force column the model's F_hyd must match (total
-                    fluid force, no gravity, e.g. fhyd_cfd); black: "x".
+        target    : grey: a force column of the handled case, learned as is
+                    (e.g. fhd_nl_eta_r = fhyd_cfd - fb_nl_eta, with restoring
+                    nonlinear_eta in the solver); black: "x".
         inputs    : signals of the regressor (SURROGATE_INPUTS of the type).
 
         Builds self.segments = {split: [segment]}, a segment being one
@@ -139,12 +140,12 @@ class DDFeed:
         (rows used)}. series holds the inputs and the target signal (name =
         target) for output feedback.
 
-        Grey (M xddot = sum physics(x, xdot, t) + G + F_pto, solved by RK):
-            G = target - m g + ma_inf xddot - sum physics
-        physics = the structure's force terms (PTO excluded) evaluated on the
-        CFD motion, ma_inf = BEM added mass at infinite frequency if radiation
-        is a physics term (on the LHS), else 0. xddot = handled xddot (gradient
-        of the CFD velocity). Rows outside the physics time margins are not used.
+        Grey (m xddot = sum physics(x, xdot, t) + G + F_pto, solved by RK;
+        m + ma_inf with the physics term added_mass): y = G = the target
+        column. The physics terms only define the solver: the target must
+        hold the rest of the fluid force (consistency is the user's choice).
+        xddot = handled xddot (gradient of the CFD velocity). Rows outside the
+        physics time margins are not used.
         Black: y(k) = x(k+1); xdot = backward difference of x (CFD velocity
         at the first sample, as the initial state of a simulation).
         """
@@ -200,17 +201,14 @@ class DDFeed:
 
     def _grey_setup(self):
         """Physics model of the grey structure (PTO and learned term excluded)."""
-        from source.classes.Model import Model, term_spec
+        from source.classes.Model import Model
 
         if self.body is None:
             raise ValueError("grey surrogate: DDFeed needs body=(model_def, hydro_sphere)")
         model_def, hs = self.body
         self.physics_def = copy.deepcopy(model_def)
         self.physics_def["force_terms"] = {**self.structure["force_terms"], "pto": None, "learned": None}
-        self.m = float(hs.mass)
-        self.g = float(model_def["body"].get("g", 9.81))
-        rad = term_spec(self.structure["force_terms"].get("radiation"))[0]
-        self.ma_inf = float(np.squeeze(hs.ma_inf)) if rad == "state_space" else 0.0
+        # time margins of the physics terms of the solver
         self.t_warmup, self.t_causal = Model.compute_time_margins(self.physics_def, hs)
 
     def _segment(self, obj) -> dict:
@@ -221,29 +219,11 @@ class DDFeed:
         series = {"eta": ds["eta"].to_numpy(), "x": x}
         valid = np.ones(len(t), dtype=bool)
         if self.structure["type"] == "grey":
-            from source.classes.Model import Model
-
-            model_def, hs = self.body
             series["xdot"] = ds["xdot"].to_numpy()
             series["xddot"] = ds["xddot"].to_numpy()
             if self.target not in ds.columns:
                 raise ValueError(f"grey target '{self.target}' not in case {obj.label}")
-            model = Model.from_config(
-                self.physics_def,
-                hs,
-                t,
-                series["eta"],
-                wave_components=obj.wave_components() if Model.needs_wave_components(self.physics_def) else None,
-                interpolation=self.structure["solver"]["interpolation"],
-                reference=obj,
-            )
-            physics = model.forces_on_motion(t, x, series["xdot"])
-            y = (
-                ds[self.target].to_numpy()
-                - self.m * self.g
-                + self.ma_inf * series["xddot"]
-                - physics
-            )
+            y = ds[self.target].to_numpy(dtype=float)  # learned as is
             series[self.target] = y
             valid = (t >= t[0] + self.t_warmup) & (t <= t[-1] - self.t_causal)
         else:

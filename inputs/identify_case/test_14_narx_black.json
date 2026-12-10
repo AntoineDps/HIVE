@@ -3,7 +3,7 @@
   "model": "narx",
   "structure": {
     "type": "black",
-    "body": "lin",
+    "body": "r5_m40",
     "force_terms": null,
     "solver": null
   },

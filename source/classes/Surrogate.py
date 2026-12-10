@@ -120,7 +120,7 @@ def model_definition(opt, p: dict, reg, name: str) -> dict:
       grey : body model with the structure's force terms, PTO "cfd" and the
              learned force term
       black: type "discrete", no force terms, the learned map"""
-    md = copy.deepcopy(opt.model_def)
+    md = copy.deepcopy(opt.model_def)  # body only (structure.body), force terms null
     md["name"] = name
     md["description"] = f"surrogate {p['structure']['type']} {p['model']} (run_identify)"
     learned_spec = {
@@ -198,6 +198,7 @@ def _fit(feed, cls, params):
     model = cls(
         normalization=params["normalization"],
         feature_names=reg.feature_names,
+        output=feed.target,
         **params["specific"],
     )
     model.check_size(len(d["y"]), reg.n_features, **params["specific"])

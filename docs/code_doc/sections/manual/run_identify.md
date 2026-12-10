@@ -365,18 +365,18 @@ Identifies a data-driven model from CFD runs. Two axes:
 - **model** (the learner): `"narx"` for now (SINDy and neural networks will follow, one branch each);
 - **structure**:
     - **grey**: Newton's law kept, a learned force \(G\) added to the chosen physics force terms, solved by the RK solver:
-      \((m + m_{a,\infty})\,\ddot x = \sum F_{physics}(x, \dot x, t) + G(\varphi(k)) + F_{pto}\)
-      (\(m_{a,\infty}\) only if radiation is a physics term);
+      \(m\,\ddot x = \sum F_{physics}(x, \dot x, t) + G(\varphi(k)) + F_{pto}\)
+      (\(m + m_{a,\infty}\) on the left only with the physics term `added_mass`, see [Model](model.md#added_mass));
     - **black**: a discrete map of the motion \(x(k+1) = G(\varphi(k))\), \(\dot x\) = backward difference of \(x\), solved by the `discrete` solver.
 
 Both are control oriented: the PTO force is always explicit (grey: PTO term; black: PTO force from the gains, fed back as an input).
 
-Grey target: the learned force is what the physics terms of the structure leave of the CFD fluid force. Reference choice (test 13): the nonlinear hydrostatic force as the only physics term (`restoring: "nonlinear_eta"`, buoyancy of the full submerged volume, other terms `null`, no added mass on the left-hand side), so that \(G = f_{hyd,cfd} - \rho g V_{sub}(\eta - x)\): the learned part is the whole hydrodynamic force (radiation, excitation, viscous effects).
+Grey target: \(G\) learns the `target` column of the handled data **as is**; `force_terms` only says which physics forces are in the solver. The two must be consistent: the target is the part of the fluid force the physics terms do not give (gravity is in the `restoring` term). Reference choice (tests 13, 16): `restoring: "nonlinear_eta"` (nonlinear hydrostatic force of the full submerged volume under the measured free surface, gravity included) as the only physics term and the target `fhd_nl_eta_r` \(= f_{hyd,cfd} - \rho g V_{sub}(x, \eta)\): the learned part is the whole hydrodynamic force (radiation incl. added mass, excitation, viscous effects).
 
 ### workflow
 
 1. `DDFeed` loads the train, validation and test cases and builds the target of each sample:
-    - grey: \(G = f_{target} - m g + m_{a,\infty}\ddot x - \sum F_{physics}\), the physics terms evaluated on the CFD motion (radiation states integrated from the CFD velocity), \(\ddot x\) the handled `xddot`. Samples inside the physics time margins are left out;
+    - grey: \(G\) = the `target` column, as is. Samples inside the time margins of the physics terms are left out;
     - black: \(x(k+1)\).
 2. `Regressor` builds the regressor vector \(\varphi(k)\) from the windows `t_past` / `t_future` (lag spacing = data `dt`). Training and simulation use the same layout (offline matrix, online buffer).
 3. `Optimizer.search` runs the trials (`none`, `grid` or `bayesian` with Optuna). Each trial fits the learner on the training samples (one-step least squares) and computes its cost on train, validation and test; the validation cost selects the best trial. A failed trial (too large model, diverged simulation) is recorded and skipped.
@@ -393,9 +393,8 @@ Same layout for every learner; only `hyperparameter.specific` depends on the mod
   "model": "narx",
   "structure": {
     "type": "grey",
-    "body": "lin",
-    "force_terms": {"restoring": "nonlinear_eta", "radiation": null, "fk": null,
-                    "diffraction": null, "pressure_field": null, "drag": null},
+    "body": "r5_m40",
+    "force_terms": {"restoring": "nonlinear_eta"},
     "solver": {"method": "RK4", "dt": 0.05,
                "interpolation": {"restoring": "linear", "excitation": "linear", "cfd": "linear"}}
   },
@@ -404,13 +403,13 @@ Same layout for every learner; only `hyperparameter.specific` depends on the mod
     "validation": {"cases": null, "fraction": 0.2},
     "test": ["all_cases/Hs2p0_Te8p0_d140000_k-480000"]
   },
-  "target": "fhyd_cfd",
+  "target": "fhd_nl_eta_r",
   "inputs": ["eta", "x", "xdot"],
   "hyperparameter": {
     "search": "grid",
     "n_trials": null,
     "cost": "response",
-    "t_past": {"eta": [0.5, 1.0], "x": 0.1, "xdot": [0.1, 0.5], "fhyd_cfd": [0, 0.1]},
+    "t_past": {"eta": [0.5, 1.0], "x": 0.1, "xdot": [0.1, 0.5], "fhd_nl_eta_r": [0, 0.1]},
     "t_future": {"eta": [0, 0.5]},
     "normalization": "zscore",
     "specific": {"degree": [1, 2]}
@@ -430,7 +429,7 @@ Every key is required (`null` = none); a missing or unknown key stops the run.
 | `model` | `string` | `"narx"` | Learner |
 | `structure` | `dict` | see below | Grey or black structure |
 | `data` | `dict` | see below | Train, validation and test cases |
-| `target` | `string` | grey: a CFD force column (`fhyd_cfd`: total fluid force, no gravity) · black: `"x"` | What the model must reproduce |
+| `target` | `string` | grey: a force column of the handled data, learned as is (e.g. `fhd_nl_eta_r` = `fhyd_cfd` − `fb_nl_eta`, see [run_handle_data](run_handle_data.md)) · black: `"x"` | What the model must reproduce |
 | `inputs` | `list` | grey: `eta`, `x`, `xdot`, `xddot` · black: `eta`, `x`, `xdot`, `fpto` | Signals of the regressor |
 | `hyperparameter` | `dict` | see below | Search and hyperparameters |
 | `training` | `dict` | `{"mode": "one_step", "horizon": null}` | `"one_step"`: least squares on the one-step prediction. `"rollout"` (multi-step cost over `horizon` s): not implemented yet |
@@ -441,8 +440,8 @@ Every key is required (`null` = none); a missing or unknown key stops the run.
 | Field | Description |
 |---|---|
 | `type` | `"grey"` or `"black"` |
-| `body` | model folder under `source/models/` giving the body and BEM data (mass, added mass, radiation, excitation). Must define `body.hydro_sphere_pkl` |
-| `force_terms` | grey: the physics force terms, same keys as a [model](model.md) without `pto` and `learned` (PTO = gains of each case). black: `null` |
+| `body` | name of the `HydroSphere` pickle (`source/models/bem/<name>/<name>.pkl`, e.g. `"r5_m40"`): body geometry and mass (restoring, divergence check), and the BEM data used by the physics terms that need it (`added_mass`, `radiation`, `fk`, `diffraction`). `rho` and `g` are the pickle's |
+| `force_terms` | grey: the physics force terms of the solver only, as in a [model](model.md) (keys among `restoring`, `radiation`, `added_mass`, `fk`, `diffraction`, `pressure_field`, `drag`; a missing key = not included; `{}` = no physics term, then the target must also hold gravity). PTO = gains of each case. black: `null` |
 | `solver` | grey: [solver](solver.md) settings, `dt` must be the data `dt`. black: `null` |
 
 #### `data`
@@ -461,7 +460,7 @@ Entries are handled folders under `data/handled/` (every wave of the folder) or 
 | `cost` | validation cost that selects: `"target"` = one-step NRMSE of the target · `"response"` = NRMSE of the simulated \(x\) against the CFD (a diverged simulation fails the trial) |
 | `t_past` | `{signal: seconds}` past window of every input, plus (grey) the target for output feedback (0 = no feedback). Multiples of the data `dt` |
 | `t_future` | `{"eta": seconds}` future window (exogenous wave only) |
-| `normalization` | `"none"`, `"zscore"`, `"minmax"`, `"maxabs"`: scaling of the regressor entries (training statistics) |
+| `normalization` | `"none"`, `"zscore"`, `"minmax"`, `"maxabs"`: one normaliser per signal (all its lags share it), fitted on the training data only; the output uses the normaliser of its signal and predictions are mapped back to physical units. A full polynomial with a constant is unchanged by these maps: the choice only changes the conditioning of the least squares (`none` can fail at degree 3 with forces of order \(10^5\) N) |
 | `specific` | hyperparameters of the learner. NARX: `degree` 1–3 |
 
 Every hyperparameter can be a single value or a list (grid / categorical).

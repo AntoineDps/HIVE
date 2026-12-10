@@ -3,14 +3,9 @@
   "model": "narx",
   "structure": {
     "type": "grey",
-    "body": "lin",
+    "body": "r5_m40",
     "force_terms": {
-      "restoring": "nonlinear_eta",
-      "radiation": null,
-      "fk": null,
-      "diffraction": null,
-      "pressure_field": null,
-      "drag": null
+      "restoring": "nonlinear_eta"
     },
     "solver": {
       "method": "RK4",
@@ -34,7 +29,7 @@
       "all_cases/Hs2p0_Te8p0_d140000_k-480000"
     ]
   },
-  "target": "fhyd_cfd",
+  "target": "fhd_nl_eta_r",
   "inputs": [
     "eta",
     "x",
@@ -54,7 +49,7 @@
         0.1,
         0.5
       ],
-      "fhyd_cfd": [
+      "fhd_nl_eta_r": [
         0,
         0.1
       ]

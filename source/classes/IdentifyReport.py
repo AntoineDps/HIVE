@@ -265,11 +265,12 @@ def _setup(doc, p, result, grids):
     doc.section("Setup")
     if result["structure"] == "grey":
         doc.paragraph(
-            r"Grey structure: $(m + m_{a,\infty})\,\ddot{x} = \sum F_\mathrm{physics}(x, \dot{x}, \eta) "
-            r"+ G(\varphi(k)) + F_\mathrm{pto}$, solved by the RK solver. The learner $G$ is evaluated "
+            r"Grey structure: $m\,\ddot{x} = \sum F_\mathrm{physics}(x, \dot{x}, \eta) "
+            r"+ G(\varphi(k)) + F_\mathrm{pto}$ ($m + m_{a,\infty}$ with the physics term "
+            r"\texttt{added\_mass}), solved by the RK solver. The learner $G$ is evaluated "
             r"once per time step on the regressor $\varphi(k)$ and held over the solver stages. "
-            r"Training target: $G = $ \texttt{" + _tex(result["target"]) + r"} $- m g + m_{a,\infty}\ddot{x} "
-            r"- \sum F_\mathrm{physics}$, on the CFD motion.", raw=True)
+            r"Training target: the column \texttt{" + _tex(result["target"]) + r"} of the handled "
+            r"data, as is; the physics terms only define the solver.", raw=True)
     else:
         doc.paragraph(
             r"Black structure: discrete map $x(k+1) = G(\varphi(k))$, $\dot{x}$ by backward "
@@ -446,7 +447,7 @@ def _learned(doc, model):
     norm = getattr(model, "normalization", "none")
     doc.paragraph(
         f"{len(theta)} terms (polynomial of degree {getattr(model, 'degree', '?')} of the regressor, "
-        f"normalisation {norm}). Coefficients act on the normalised regressor, so their sizes compare. "
+        f"normalisation {norm}). Coefficients act on the normalised regressor and output (one normaliser per signal), so their sizes compare. "
         f"Largest {min(TOP_TERMS, len(theta))} by magnitude:")
     order = np.argsort(-np.abs(theta))[:TOP_TERMS]
     total = np.sum(np.abs(theta))

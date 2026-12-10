@@ -54,21 +54,28 @@ class Optimizer:
     # %% BASE MODEL LOADING
 
     @staticmethod
-    def load_base_model(name: str):
-        """Load model definition and HydroSphere from models/<name>/."""
+    def load_base_model(name):
+        """Load model definition and HydroSphere from models/<name>/. name
+        may also be a model definition (dict, e.g. the body-only model of
+        the surrogate scheme): rho and g default to the HydroSphere's."""
         import pickle
 
-        path = MODEL_DIR / name / "model.json"
-        if not path.exists():
-            raise FileNotFoundError(f"Base model not found: {path}")
-        with open(path) as f:
-            model_def = json.load(f)
+        if isinstance(name, dict):
+            model_def = copy.deepcopy(name)
+        else:
+            path = MODEL_DIR / name / "model.json"
+            if not path.exists():
+                raise FileNotFoundError(f"Base model not found: {path}")
+            with open(path) as f:
+                model_def = json.load(f)
         hydro_sphere = None
         pkl_name = model_def.get("body", {}).get("hydro_sphere_pkl")
         if pkl_name:
             pkl_path = MODEL_DIR / "bem" / pkl_name / f"{pkl_name}.pkl"
             with open(pkl_path, "rb") as f:
                 hydro_sphere = pickle.load(f)
+            model_def["body"].setdefault("rho", float(hydro_sphere.rho))
+            model_def["body"].setdefault("g", float(hydro_sphere.g))
         return model_def, hydro_sphere
 
     # %% SIMULATION HELPERS (scheme-agnostic, used by scheme modules)
@@ -310,7 +317,8 @@ class Optimizer:
                         if all(isinstance(v, int) for v in (lo, hi)) and isinstance(s.get("step", 1), int):
                             flat[n] = trial.suggest_int(n, lo, hi, step=s.get("step", 1), log=bool(s.get("log", False)))
                         else:
-                            flat[n] = trial.suggest_float(n, lo, hi, step=s.get("step"), log=bool(s.get("log", False)))
+                            v = trial.suggest_float(n, lo, hi, step=s.get("step"), log=bool(s.get("log", False)))
+                            flat[n] = round(v, 12) if s.get("step") else v  # 0.15, not 0.15000000000000002
                     else:
                         flat[n] = s
                 return _evaluate(flat)

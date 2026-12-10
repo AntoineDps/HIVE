@@ -792,8 +792,8 @@ class Model:
         exclude_roles left out. Radiation states are integrated from xdot
         with RK4, input linear between samples (as DataHandle.processData),
         started at 0: the first t_warmup s are not valid.
-        Used by the grey surrogate target (DDFeed): the force left for the
-        learned term once the physics terms are known.
+        Not used by the pipelines (the grey surrogate learns its target
+        column as is): a tool to build or check a target.
         """
         t = np.asarray(t, dtype=float)
         n = len(t)

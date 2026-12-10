@@ -17,7 +17,14 @@ import numpy as np
 #                   Regressor; the data by DDFeed; the search by Optimizer.
 #
 #                   y(k) = sum_j theta_j * prod_{i in term j} phi_i(k)
-#                   phi normalised first (training statistics), y not.
+#                   Normalisation: one normaliser per signal (all its lags
+#                   share it), fitted on the training data only; the output
+#                   uses the normaliser of its signal (target, or x for
+#                   black) and predictions are mapped back to physical units.
+#                   A full polynomial with a constant is closed under these
+#                   affine maps: the normalisation changes the conditioning
+#                   of the least squares, not the fitted model (exact
+#                   arithmetic).
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -40,8 +47,10 @@ class Narx:
     Parameters
     ----------
     degree        : 1..3, polynomial degree (1 = ARX)
-    normalization : NORMALIZATIONS, scaling of each regressor entry
-    feature_names : names of the phi entries (Regressor.feature_names)
+    normalization : NORMALIZATIONS, scaling of each signal
+    feature_names : names of the phi entries (Regressor.feature_names,
+                    "<signal>(k<offset>)")
+    output        : signal of the output (its normaliser; also fitted on y)
     """
 
     name = "narx"
@@ -50,7 +59,7 @@ class Narx:
     # memory limit of the regression matrix P (bytes, float64)
     MAX_BYTES = 2 * 1024**3
 
-    def __init__(self, degree: int, normalization: str, feature_names: list):
+    def __init__(self, degree: int, normalization: str, feature_names: list, output: str = "y"):
         if degree not in self.HYPERPARAMETERS["degree"]:
             raise ValueError(f"narx: degree must be one of {self.HYPERPARAMETERS['degree']}, got {degree!r}")
         if normalization not in NORMALIZATIONS:
@@ -58,6 +67,7 @@ class Narx:
         self.degree = int(degree)
         self.normalization = normalization
         self.feature_names = list(feature_names)
+        self.output = output
         n = len(self.feature_names)
         # every monomial of degree <= d: d indices among the n entries plus a
         # constant 1 (index n), with repetition -> C(n + d, d) terms
@@ -65,8 +75,10 @@ class Narx:
             list(combinations_with_replacement(range(n + 1), self.degree)), dtype=int
         )
         self.theta = None
-        self.shift = None
+        self.shift = None  # per phi entry (from its signal's normaliser)
         self.scale = None
+        self.y_shift, self.y_scale = 0.0, 1.0  # output normaliser
+        self.normalizers = {}  # signal -> [shift, scale]
         self.info = {}
 
     # %% SIZE
@@ -98,6 +110,22 @@ class Narx:
 
     # %% MATHS
 
+    @staticmethod
+    def signal_of(name: str) -> str:
+        return name.split("(")[0]
+
+    def _stats(self, v):
+        """(shift, scale) of one signal's training values."""
+        if self.normalization == "zscore":
+            shift, scale = v.mean(), v.std()
+        elif self.normalization == "minmax":
+            shift, scale = v.min(), v.max() - v.min()
+        elif self.normalization == "maxabs":
+            shift, scale = 0.0, np.abs(v).max()
+        else:
+            shift, scale = 0.0, 1.0
+        return float(shift), float(scale) if scale > 0 else 1.0  # constant: left as is
+
     def _normalize(self, Phi):
         return (np.asarray(Phi, dtype=float) - self.shift) / self.scale
 
@@ -114,18 +142,20 @@ class Narx:
         Phi = np.asarray(Phi, dtype=float)
         y = np.asarray(y, dtype=float)
         self.check_size(*Phi.shape, self.degree)
-        if self.normalization == "zscore":
-            shift, scale = Phi.mean(axis=0), Phi.std(axis=0)
-        elif self.normalization == "minmax":
-            shift, scale = Phi.min(axis=0), Phi.max(axis=0) - Phi.min(axis=0)
-        elif self.normalization == "maxabs":
-            shift, scale = np.zeros(Phi.shape[1]), np.abs(Phi).max(axis=0)
-        else:
-            shift, scale = np.zeros(Phi.shape[1]), np.ones(Phi.shape[1])
-        scale = np.where(scale > 0, scale, 1.0)  # constant entry: left as is
-        self.shift, self.scale = shift, scale
+        # one normaliser per signal: all the training values of its lags
+        # (and y for the output signal)
+        sig = [self.signal_of(n) for n in self.feature_names]
+        self.normalizers = {}
+        for s in dict.fromkeys(sig + [self.output]):
+            parts = [Phi[:, [j for j, q in enumerate(sig) if q == s]].ravel()]
+            if s == self.output:
+                parts.append(y)
+            self.normalizers[s] = list(self._stats(np.concatenate(parts)))
+        self.shift = np.array([self.normalizers[s][0] for s in sig])
+        self.scale = np.array([self.normalizers[s][1] for s in sig])
+        self.y_shift, self.y_scale = self.normalizers[self.output]
         P = self._expand(self._normalize(Phi))
-        theta, _, rank, sv = np.linalg.lstsq(P, y, rcond=None)
+        theta, _, rank, sv = np.linalg.lstsq(P, (y - self.y_shift) / self.y_scale, rcond=None)
         self.theta = theta
         self.info = {
             "n_terms": int(P.shape[1]),
@@ -137,12 +167,13 @@ class Narx:
 
     def predict(self, Phi):
         """Outputs for rows of Phi (n, n_features) -> (n,)."""
-        return self._expand(self._normalize(np.atleast_2d(Phi))) @ self.theta
+        z = self._expand(self._normalize(np.atleast_2d(Phi))) @ self.theta
+        return z * self.y_scale + self.y_shift
 
     def predict_one(self, phi) -> float:
         """Output for one regressor vector (simulation step)."""
         z = np.append((np.asarray(phi, dtype=float) - self.shift) / self.scale, 1.0)
-        return float(np.prod(z[self.terms], axis=1) @ self.theta)
+        return float(np.prod(z[self.terms], axis=1) @ self.theta) * self.y_scale + self.y_shift
 
     # %% SAVE / LOAD
 
@@ -152,6 +183,10 @@ class Narx:
             "degree": self.degree,
             "normalization": self.normalization,
             "feature_names": self.feature_names,
+            "output": self.output,
+            "normalizers": self.normalizers,
+            "y_shift": self.y_shift,
+            "y_scale": self.y_scale,
             "shift": self.shift.tolist(),
             "scale": self.scale.tolist(),
             "theta": self.theta.tolist(),
@@ -161,7 +196,9 @@ class Narx:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Narx":
-        obj = cls(d["degree"], d["normalization"], d["feature_names"])
+        obj = cls(d["degree"], d["normalization"], d["feature_names"], d.get("output", "y"))
+        obj.normalizers = d.get("normalizers", {})
+        obj.y_shift, obj.y_scale = d.get("y_shift", 0.0), d.get("y_scale", 1.0)
         obj.shift = np.array(d["shift"])
         obj.scale = np.array(d["scale"])
         obj.theta = np.array(d["theta"])
