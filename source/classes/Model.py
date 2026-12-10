@@ -7,6 +7,7 @@ import numpy as np
 from scipy.interpolate import interp1d
 
 from source.classes.Narx import Narx
+from source.classes.NN import NN
 from source.classes.Regressor import Regressor
 from source.function.fe_conv import fe_conv
 from source.classes.Wave import Wave
@@ -99,7 +100,7 @@ FORCE_TERM_KEYS = (
 
 # learners of the surrogate models: "type" of a learned term -> class
 # (predict_one, load(folder)); also the registry of the surrogate scheme
-LEARNERS = {"narx": Narx}
+LEARNERS = {"narx": Narx, "nn": NN}
 
 # solver.interpolation: all keys required, each "linear" | "cubic" (input
 # interpolated at each RK sub-stage time) or null (frozen at the step start)
