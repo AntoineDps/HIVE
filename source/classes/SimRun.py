@@ -34,7 +34,7 @@ class Euler:
 
     @staticmethod
     def step(model, t, X, dt):
-        model.begin_step(t)
+        model.begin_step(t, X)
         k1 = model.derivative(t, X)
         return X + dt * k1, t + dt
 
@@ -46,7 +46,7 @@ class RK2:
 
     @staticmethod
     def step(model, t, X, dt):
-        model.begin_step(t)
+        model.begin_step(t, X)
         k1 = model.derivative(t, X)
         k2 = model.derivative(t + dt, X + dt * k1)
         return X + dt / 2 * (k1 + k2), t + dt
@@ -57,7 +57,7 @@ class RK4:
 
     @staticmethod
     def step(model, t, X, dt):
-        model.begin_step(t)
+        model.begin_step(t, X)
         k1 = model.derivative(t, X)
         k2 = model.derivative(t + dt / 2, X + dt / 2 * k1)
         k3 = model.derivative(t + dt / 2, X + dt / 2 * k2)
@@ -65,7 +65,20 @@ class RK4:
         return X + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4), t + dt
 
 
-SOLVERS = {"euler": Euler, "rk2": RK2, "rk4": RK4}
+class Discrete:
+    """Discrete map (black surrogate, Model.DiscreteModel): X(k+1) =
+    model.next_state(t_k, X_k). Used for every discrete model, whatever the
+    solver method asked; dt must be the model's training dt."""
+
+    order = None
+
+    @staticmethod
+    def step(model, t, X, dt):
+        model.begin_step(t, X)
+        return model.next_state(t, X), t + dt
+
+
+SOLVERS = {"euler": Euler, "rk2": RK2, "rk4": RK4, "discrete": Discrete}
 
 
 def get_solver(method: str):
@@ -137,6 +150,12 @@ class SimRun:
             The returned SimRun has stopped_early = True when it fired before
             the last step.
         """
+        if getattr(model, "is_discrete", False):
+            if abs(dt - model.dt) > 1e-9:
+                raise ValueError(
+                    f"discrete model: solver dt {dt} differs from its training dt {model.dt}"
+                )
+            solver = Discrete
         X = model.initial_state(x0, xdot0)
         # whole steps that fit in [t0, t_end] (rounded down): every solver
         # stage stays inside the input records (eta, CFD forces), no
@@ -181,6 +200,21 @@ class SimRun:
         run = cls(dataset, label, sim_time=sim_time)
         run.stopped_early = stopped_early
         return run
+
+    # divergence: |x| beyond DIVERGENCE_FACTOR body radii, or a non-finite state
+    DIVERGENCE_FACTOR = 4.0
+
+    @staticmethod
+    def divergence_stop(r: float):
+        """early_stop_fn of simulate that stops a diverging run: non-finite x
+        or xdot, or |x| > DIVERGENCE_FACTOR * r (r: body radius). The run then
+        has stopped_early = True and ends at the divergence."""
+        x_max = SimRun.DIVERGENCE_FACTOR * r
+
+        def _stop(t, X, eta_val):
+            return not (np.isfinite(X[0]) and np.isfinite(X[1]) and abs(X[0]) <= x_max)
+
+        return _stop
 
     def clip(self, t_warmup: float = 0.0, t_causal: float = 0.0) -> "SimRun":
         """

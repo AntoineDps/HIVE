@@ -1,0 +1,15 @@
+{
+ "t_past": {
+  "eta": 1.0,
+  "x": 0.1,
+  "xdot": 0.5,
+  "fhd_nl_eta_r": 0.1
+ },
+ "t_future": {
+  "eta": 0.5
+ },
+ "dt": 0.05,
+ "no_current": [
+  "fhd_nl_eta_r"
+ ]
+}

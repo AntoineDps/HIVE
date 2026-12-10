@@ -15,11 +15,13 @@ from source.function.fs_utils import rmtree_retry
 import source.classes.Viscous_drag as _viscous_drag
 import source.classes.Pi_gain as _pi_gain
 import source.classes.Linear_si as _linear_si
+import source.classes.Surrogate as _surrogate
 
 SCHEME_MODULES = {
     "viscous_drag": _viscous_drag,
     "pi_gain": _pi_gain,
     "linear_si": _linear_si,
+    "surrogate": _surrogate,
 }
 
 """
@@ -42,6 +44,7 @@ SCHEME_MODULES = {
 # Outputs (out/identified_case/<config_stem>/):
 # - [model.json]: identified model (viscous drag). To use it in run_validate
 #   or as a base_model, copy it to models/<name>/model.json
+#   (surrogate: model.json + learned/, copy both)
 # - [<config_stem>.json]: copy of the config, [run.log]: this run's log
 # - [identification/result.json, data/, plots/]: identification results
 # -------------------------------------------------------------------------
@@ -60,7 +63,7 @@ log = logging.getLogger(__name__)
 class IdentifyConfig:
     scheme: str
     waves_train: list
-    base_model: str
+    base_model: object  # model folder name, or a model definition (surrogate: body only)
     scheme_params: dict
     solver: dict
 
@@ -73,6 +76,35 @@ CONFIG_KEYS = {
     "solver",
 }
 SOLVER_KEYS = {"method", "dt", "interpolation"}
+
+# scheme "surrogate": its own top-level keys (same layout for every learner;
+# only hyperparameter.specific depends on the model)
+SURROGATE_KEYS = {
+    "scheme",
+    "model",
+    "structure",
+    "data",
+    "target",
+    "inputs",
+    "hyperparameter",
+    "training",
+    "tracking",
+}
+SURROGATE_SUBKEYS = {
+    "structure": {"type", "body", "force_terms", "solver"},
+    "data": {"train", "validation", "test"},
+    "hyperparameter": {
+        "search",
+        "n_trials",
+        "cost",
+        "t_past",
+        "t_future",
+        "normalization",
+        "specific",
+    },
+    "training": {"mode", "horizon"},
+    "tracking": {"mlflow", "experiment"},
+}
 
 
 def _check_keys(entry: dict, expected: set, where: str):
@@ -103,9 +135,65 @@ def _check_base_model(name):
         )
 
 
+def _load_surrogate(raw: dict) -> IdentifyConfig:
+    """Surrogate config -> IdentifyConfig: base_model = a body-only model
+    definition from structure.body (HydroSphere pkl name, all force terms
+    null), waves_train = data.train, solver = structure.solver (grey),
+    scheme_params = the whole config. Grey structure.force_terms lists the
+    physics terms of the solver only; it is completed with null for the
+    other categories."""
+    from source.classes.Model import FORCE_TERM_KEYS
+
+    _check_keys(raw, SURROGATE_KEYS, "identify config (surrogate)")
+    for key, sub in SURROGATE_SUBKEYS.items():
+        _check_keys(raw[key], sub, key)
+    _check_keys(raw["data"]["validation"], {"cases", "fraction"}, "data.validation")
+    st = raw["structure"]
+    if st["type"] == "grey":
+        physics_keys = [k for k in FORCE_TERM_KEYS if k not in ("pto", "learned")]
+        ft = st["force_terms"]
+        unknown = set(ft or {}) - set(physics_keys) if isinstance(ft, dict) else None
+        if unknown is None or unknown:
+            raise ValueError(
+                f"structure.force_terms: a dict of the physics terms in the solver, keys among "
+                f"{physics_keys} (missing = not included); got {ft!r}"
+            )
+        st["force_terms"] = {k: ft.get(k) for k in physics_keys}
+        _check_keys(st["solver"], SOLVER_KEYS, "structure.solver")
+    elif st["type"] == "black":
+        if st["force_terms"] is not None or st["solver"] is not None:
+            raise ValueError("structure black: force_terms and solver must be null")
+    else:
+        raise ValueError(f"structure.type must be 'grey' or 'black', got {st['type']!r}")
+    pkl = st["body"]
+    if not isinstance(pkl, str) or not (MODEL_DIR / "bem" / pkl / f"{pkl}.pkl").is_file():
+        raise ValueError(
+            f"structure.body {pkl!r}: name of a HydroSphere pickle, "
+            f"source/models/bem/<name>/<name>.pkl (body geometry, mass, BEM data)"
+        )
+    return IdentifyConfig(
+        scheme=raw["scheme"],
+        waves_train=raw["data"]["train"],
+        base_model={
+            "name": f"body_{pkl}",
+            "type": "physics",
+            "body": {"hydro_sphere_pkl": pkl},
+            "force_terms": {k: None for k in FORCE_TERM_KEYS},
+        },
+        scheme_params=raw,
+        solver=st["solver"],
+    )
+
+
+def _base_name(base) -> str:
+    return base["name"] if isinstance(base, dict) else base
+
+
 def load_config(path: Path) -> IdentifyConfig:
     with open(path) as f:
         raw = json.load(f)
+    if raw.get("scheme") == "surrogate":
+        return _load_surrogate(raw)
     _check_keys(raw, CONFIG_KEYS, "identify config")
     _check_keys(raw["solver"], SOLVER_KEYS, "solver")
     _check_base_model(raw["base_model"])
@@ -145,7 +233,7 @@ def main():
     log.info(
         "scheme='%s'  base='%s'  output='%s'",
         config.scheme,
-        config.base_model,
+        _base_name(config.base_model),
         output_name,
     )
 
@@ -177,7 +265,7 @@ def main():
     log.info(
         "scheme='%s'  base='%s'  output='%s'",
         config.scheme,
-        config.base_model,
+        _base_name(config.base_model),
         output_name,
     )
 
@@ -205,7 +293,7 @@ def main():
             log.info(
                 "scheme='%s'  base='%s'  output='%s'",
                 config.scheme,
-                config.base_model,
+                _base_name(config.base_model),
                 output_name,
             )
         elif answer == "2":
@@ -228,7 +316,7 @@ def main():
             log.info(
                 "scheme='%s'  base='%s'  output='%s'",
                 config.scheme,
-                config.base_model,
+                _base_name(config.base_model),
                 output_name,
             )
             log.info("New output folder: %s", output_name)
@@ -246,6 +334,7 @@ def main():
         config.scheme_params,
         solver_cfg=config.solver,
         water_depth=opt.hydro_sphere.water_depth,
+        body=(opt.model_def, opt.hydro_sphere),
     )
     log.info("DDFeed ready: %d case(s) loaded", len(feed.data))
 
@@ -256,9 +345,10 @@ def main():
     result, grids_by_method, simruns_by_method = opt.run(feed, config)
     log.info("Identification complete: %d method(s)", len(result.get("results", {})))
 
-    # compute time margins from base model for metric trimming
+    # compute time margins from base model for metric trimming (unless the
+    # scheme gives its own: surrogate)
     t_warmup, t_causal = 0.0, 0.0
-    if opt.hydro_sphere is not None:
+    if opt.hydro_sphere is not None and "t_warmup" not in result:
         t_warmup, t_causal = Model.compute_time_margins(opt.model_def, opt.hydro_sphere)
         log.info("Time margins: t_warmup=%.1fs  t_causal=%.1fs", t_warmup, t_causal)
         result["t_warmup"] = t_warmup
@@ -272,6 +362,9 @@ def main():
     log.info("Generating plots...")
     log.info("Generating plots in %s", plots_dir)
     opt.run_plots(config, feed, simruns_by_method, result, grids_by_method, plots_dir)
+    # optional scheme hook after the outputs (surrogate: MLflow run closed)
+    if hasattr(scheme_module, "finish"):
+        scheme_module.finish(opt, out_dir)
 
     log.info("Done.")
 

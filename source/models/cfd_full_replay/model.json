@@ -13,6 +13,7 @@
       "force": "ftot"
     },
     "radiation": null,
+    "added_mass": null,
     "fk": null,
     "diffraction": null,
     "pressure_field": null,
@@ -20,6 +21,7 @@
     "pto": {
       "type": "cfd",
       "force": "fpto"
-    }
+    },
+    "learned": null
   }
 }

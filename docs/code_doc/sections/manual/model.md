@@ -23,11 +23,13 @@ This is an example of `model.json` for a linear WEC (linear restoring, radiation
   "force_terms": {
     "restoring": "linear",
     "radiation": "state_space",
+    "added_mass": "bem_inf",
     "fk": "linear_conv",
     "diffraction": "linear_conv",
     "pressure_field": null,
     "drag": null,
-    "pto": {"stiffness": "cfd", "damping": "cfd"}
+    "pto": {"stiffness": "cfd", "damping": "cfd"},
+    "learned": null
   }
 }
 ```
@@ -35,29 +37,32 @@ This is an example of `model.json` for a linear WEC (linear restoring, radiation
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | `string` | Yes | Model name, normally the folder name containing `model.json` (not checked) |
-| `type` | `string` | Yes | Model type. Only `"physics"` for now (data-based types will be added) |
+| `type` | `string` | Yes | `"physics"`: force terms solved by the RK solver (incl. a grey surrogate, `learned` term) · `"discrete"`: black surrogate, see [Discrete models](#discrete-models) |
 | `description` | `string` | No | Free text |
 | `body` | `dict` | Yes | `hydro_sphere_pkl`: name of the `HydroSphere` pickle in `source/models/bem/<name>/` (BEM data, mass, radius, stiffness, water depth, panel mesh). `rho`, `g`: physical constants |
 | `force_terms` | `dict` | Yes | Composable force model — see [`force_terms`](#force_terms) |
 | `identified` | `dict` | With `drag: "viscous"` | Parameters written by `run_identify` (`c_v`, method, metric, …) |
+| `learned/` | folder | With a `learned` term or a discrete model | Learner and regressor files written by `run_identify` (scheme `surrogate`), next to `model.json` |
 
-The equation of motion is \((m + m_\infty)\,\ddot{x} = \sum F\), with \(m\) the body mass and \(m_\infty\) the infinite-frequency added mass (only with a radiation `state_space` term).
+The equation of motion is \((m + m_\infty)\,\ddot{x} = \sum F\), with \(m\) the body mass and \(m_\infty\) the infinite-frequency added mass (only with the `added_mass` term: the force \(-m_\infty\ddot{x}\) depends on \(\ddot{x}\) itself, so it is moved to the left-hand side).
 
 ---
 
 ## `force_terms`
 
-Seven categories, **all keys required**, each holding at most one term: `null` means no term. A missing or unknown key is an error.
+Nine categories, **all keys required**, each holding at most one term: `null` means no term. A missing or unknown key is an error.
 
 | Key | Physics |
 |---|---|
 | [`restoring`](#restoring) | Static (hydrostatic) pressure, including gravity |
-| [`radiation`](#radiation) | Radiation damping and added mass |
+| [`radiation`](#radiation) | Radiation damping (memory) |
+| [`added_mass`](#added_mass) | Infinite-frequency added mass |
 | [`fk`](#fk) | Froude-Krylov: dynamic pressure of the incident wave |
 | [`diffraction`](#diffraction) | Scattered wave (linear) |
 | [`pressure_field`](#pressure_field) | Static + dynamic incident pressure in one panel integration (full nonlinear Froude-Krylov) |
 | [`drag`](#drag) | Viscous drag |
 | [`pto`](#pto) | Power take-off |
+| [`learned`](#learned) | Learned force of a grey surrogate |
 
 A term is written as a string, or as a dict `{"type": ..., <parameters>}` when it takes parameters. Any category can also be [prescribed from the CFD](#cfd-prescribed-forces). The full linear excitation is `fk` `linear_conv` + `diffraction` `linear_conv`.
 
@@ -90,7 +95,15 @@ V_sub: submerged volume below the free surface. A_WP: waterplane area at the fre
 
 | Option | Formula | Method | Columns |
 |---|---|---|---|
-| `"state_space"` | F = −(Cr·z + Dr·ẋ), matrices from `HydroSphere`, added mass `ma_inf` folded into the left-hand side (m + ma_inf)·ẍ | state space, radiation states z integrated with the body | `fr_damp` (damping/memory part), `fr_lin` = `fr_damp` − ma_inf·ẍ (total, output only) |
+| `"state_space"` | F = −(Cr·z + Dr·ẋ), matrices from `HydroSphere`, damping and memory part only (the added mass is the term `added_mass`) | state space, radiation states z integrated with the body | `fr_damp` (damping/memory part), `fr_lin` = `fr_damp` − ma_inf·ẍ (total with `added_mass`, output only) |
+
+### `added_mass`
+
+| Option | Formula | Method | Columns |
+|---|---|---|---|
+| `"bem_inf"` | F = −ma_inf·ẍ, ma_inf = BEM added mass at infinite frequency (`HydroSphere`) | implicit: moved to the left-hand side, (m + ma_inf)·ẍ = ΣF | in `fr_lin` and `F_rad` (output only) |
+
+A linear radiation model is `radiation: "state_space"` with `added_mass: "bem_inf"` (every physics model of `source/models/` before 12/2026). Without `added_mass`, the left-hand side mass is m.
 
 #### Radiation passivity
 
@@ -146,6 +159,17 @@ Full incident pressure (static (p(z=0)=0) + dynamic) integrated in **one panel p
 
 `"cfd"` gains need a CFD case with a body: an error for synthetic waves and wave-only cases (empty basin). Synthetic models use numeric gains; their values appear in the synthetic CSV names (`_d<damping>_k<stiffness>`). In `run_identify` `pi_gain`, the optimised gains replace the model's PTO.
 
+### `learned`
+
+Learned force \(G\) of a grey surrogate, written by `run_identify` (scheme [`surrogate`](run_identify.md#scheme-surrogate)), `null` otherwise.
+
+```json
+"learned": {"type": "narx", "structure": "grey", "target": "fhyd_cfd", "inputs": ["eta", "x", "xdot"],
+            "path": "learned", "t_past_max": 0.2, "t_future_max": 0.0}
+```
+
+The learner and its regressor layout are read from `<model folder>/<path>/` (`narx.json`, `regressor.json`). \(G(k)\) is computed once per solver step from the state at the step start and the regressor history (wave record with its future window, past states, past \(G\) for output feedback), and held over the RK stages: the solver `dt` must be the training `dt`. Column `f_learned`, role column `F_learned`.
+
 ### CFD-prescribed forces
 
 Any category can be replaced by a force column of the CFD case, read as a time series: `{"type": "cfd", "force": <column>}`, e.g. `"restoring": {"type": "cfd", "force": "ftot"}`. The column is saved as `cfd_<column>` and feeds the role of its category. `pressure_field` takes `{"type": "cfd", "static_force": ..., "dynamic_force": ...}` (one or both). A prescribed radiation has no states (left-hand side mass m). Needs a CFD case with that column (error for synthetic waves). Interpolation key `cfd`.
@@ -160,11 +184,32 @@ Every model also writes generic role columns, with the same name in every model 
 | `F_exc` | excitation: fk + diffraction, dynamic part of `pressure_field` |
 | `F_rad` | total radiation (= `fr_lin`) |
 | `F_drag` | viscous drag |
-| `F_hyd` | total fluid force = `F_static` + m·g (if static present) + `F_exc` + `F_rad` + `F_drag`, comparable to the CFD `fhyd_cfd` |
+| `F_hyd` | total fluid force = `F_static` + m·g (if static present) + `F_exc` + `F_rad` + `F_drag` (+ `F_learned`), comparable to the CFD `fhyd_cfd` |
+| `F_learned` | learned force (only in a model with a `learned` term) |
 | `fpto` | total PTO force |
+
+---
+
+## Discrete models
+
+A black surrogate (`run_identify` scheme [`surrogate`](run_identify.md#scheme-surrogate), structure `black`) is a discrete map of the motion, \(x(k+1) = G(\varphi(k))\), with \(\dot x\) the backward difference of \(x\) and the PTO force \(-K x - B \dot x\) fed back as an input:
+
+```json
+{
+  "name": "test_14_narx_black",
+  "type": "discrete",
+  "body": {"hydro_sphere_pkl": "r5_m40", "rho": 1025, "g": 9.81},
+  "force_terms": null,
+  "pto": {"stiffness": "cfd", "damping": "cfd"},
+  "learned": {"type": "narx", "structure": "black", "target": "x", "inputs": ["eta", "x", "fpto"],
+              "path": "learned", "t_past_max": 0.1, "t_future_max": 0.4}
+}
+```
+
+It is solved by the `discrete` solver whatever the solver method of the run (the `dt` must be the training `dt`). It writes `x`, `xdot` and the PTO columns (`fs_pto`, `fd_pto`, `fpto`, powers), no force terms.
 
 ---
 
 ## Notes
 
-**Time margins** — `t_warmup` and `t_causal` are derived automatically from the model and BEM data and are **not** JSON inputs. Radiation `state_space`: `t_warmup` = 30 s. `fk` or `diffraction` `linear_conv`: `t_warmup` = t_irf end, `t_causal` = |t_irf start|. Panel terms need no margin. The largest values across the models of a run are applied to every simulation.
+**Time margins** — `t_warmup` and `t_causal` are derived automatically from the model and BEM data and are **not** JSON inputs. Radiation `state_space`: `t_warmup` = 30 s. `fk` or `diffraction` `linear_conv`: `t_warmup` = t_irf end, `t_causal` = |t_irf start|. Panel terms need no margin. Learned term or discrete model: + `t_past_max` (regressor history held constant before the start) to `t_warmup`, + `t_future_max` (wave future held after the end) to `t_causal`. The largest values across the models of a run are applied to every simulation.

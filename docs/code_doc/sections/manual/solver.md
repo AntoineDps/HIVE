@@ -22,7 +22,7 @@ All fields are required.
 
 | Field | Type | Options / values | Description |
 |---|---|---|---|
-| `method` | `string` | `"euler"`, `"rk2"`, `"rk4"` (any case) | Fixed-step integration method |
+| `method` | `string` | `"euler"`, `"rk2"`, `"rk4"` (any case) | Fixed-step integration method. A discrete model (black surrogate) always uses the `discrete` solver \(X(k+1) = \text{map}(X(k))\), whatever the method |
 | `dt` | `float` | any positive float (s) | Fixed timestep. The run covers the whole steps that fit in the input record (η, CFD forces): it ends up to one `dt` before the record end when the duration is not a multiple of `dt`, so no input is ever extrapolated |
 | `interpolation` | `dict` | keys `"restoring"`, `"excitation"`, `"cfd"`, all required — values `"linear"`, `"cubic"`, `null` | How measured inputs are read inside a time step. See [interpolation](#interpolation-options) |
 

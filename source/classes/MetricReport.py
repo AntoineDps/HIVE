@@ -934,6 +934,16 @@ def _summary(doc, metric_results, models):
     stats = {m: {k: _mean_std(df[k] * _pct(k)) if k in df else (np.nan, np.nan)
                  for k, _, _ in SUMMARY_METRICS} for m, df in per_model.items()}
     over = f"over the {n_cases} sea states" if n_cases > 1 else "on the sea state"
+    # diverged runs (run_validate stopped them): no metric, left out of the means
+    diverged = [(m, g, d["scalars"][m]["t_diverged"]) for g, d in metric_results.items()
+                for m in models if d["scalars"].get(m, {}).get("diverged")]
+    if diverged:
+        doc.paragraph(
+            r"\emph{" + _tex(
+                "Diverged simulations (stopped by run_validate, no metric; the means are over "
+                "the other sea states): " + "; ".join(
+                    f"run {_run_tag(models, m)} on {_short_case(g)} at t = {t:.1f} s"
+                    for m, g, t in diverged) + ".") + "}", raw=True)
     failed = [m for m in models if not np.isfinite(stats[m]["nrmse_true_x"][0])]
     if failed:
         doc.paragraph(
@@ -1180,8 +1190,13 @@ def _appendix_tables(doc, metric_results, groups, models):
             continue
         runs = [m for m in models if m in sc]
         doc.section(f"Sea state {_short_case(group)}", level=2)
+        div = [m for m in runs if sc[m].get("diverged")]
+        if div:
+            doc.paragraph(r"\emph{" + _tex("Diverged, no metric (---): " + "; ".join(
+                f"run {_run_tag(models, m)} at t = {sc[m]['t_diverged']:.1f} s" for m in div)
+                + ".") + "}", raw=True)
         df = pd.DataFrame({"reference": data.get("ref_scalars", {}), **sc})  # rows = metrics
-        df = df[["reference"] + runs]
+        df = df.drop(index=["diverged", "t_diverged"], errors="ignore")[["reference"] + runs]
         hl = set()
         for r, key in enumerate(df.index):
             if key.startswith(("Pabs_", "fpto_")):
@@ -1263,12 +1278,12 @@ def _build(doc, metric_results, groups, info):
     _cover(doc, info, metric_results)
     _setup(doc, info, metric_results, models, colors)
     _summary(doc, metric_results, models)
+    _across_sea_states(doc, metric_results, models, colors)  # overview before the per-case detail
+    _across_models(doc, metric_results, models, colors)
     _time_series(doc, metric_results, groups, models, colors, t_w, t_c)
     _forces(doc, metric_results, groups, models, colors, t_w, t_c)
     _phase(doc, metric_results, groups, models, colors, t_w, t_c)
     _peaks(doc, metric_results, models, colors)
-    _across_sea_states(doc, metric_results, models, colors)
-    _across_models(doc, metric_results, models, colors)
     doc.add(r"\appendix")
     _appendix_tables(doc, metric_results, groups, models)
     _appendix(doc)

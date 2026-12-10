@@ -34,7 +34,9 @@ Runs all `(model, wave source, solver)` combinations. More explicitly:
 5. Runs the full record for every combination, then clips it to the valid time window
 6. Saves the time-series CSVs, the synthetic waves and a copy of each model to `out/validated_case/<name>/`
 
-A run that fails (e.g. diverges) is logged with its error and the others continue.
+A run that fails (an error) is logged with its error and the others continue.
+
+**Divergence.** Every run is watched by `SimRun.divergence_stop`: it stops as soon as \(x\) or \(\dot{x}\) is not finite or \(|x| > 4\,r\) (`SimRun.DIVERGENCE_FACTOR` times the sphere radius). A diverged run is saved up to the divergence, not clipped (it may diverge inside the warm-up), with a constant column `t_diverged` (time of the stop); the tqdm output and the log name it (`DIVERGED: ...`), and the final count reads `Simulated: n/N succeeded (k diverged)`. run_metric computes no metric on it (see [run_metric](metric.md)). The same check stops the simulations of `run_identify` (surrogate, cost `"response"`), where a diverged trial fails.
 
 ---
 

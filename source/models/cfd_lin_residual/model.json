@@ -10,6 +10,7 @@
   "force_terms": {
     "restoring": "linear",
     "radiation": null,
+    "added_mass": null,
     "fk": {
       "type": "cfd",
       "force": "fhd_lin_r"
@@ -20,6 +21,7 @@
     "pto": {
       "stiffness": "cfd",
       "damping": "cfd"
-    }
+    },
+    "learned": null
   }
 }

@@ -1,8 +1,13 @@
 import logging
 
+import json
+from pathlib import Path
+
 import numpy as np
 from scipy.interpolate import interp1d
 
+from source.classes.Narx import Narx
+from source.classes.Regressor import Regressor
 from source.function.fe_conv import fe_conv
 from source.classes.Wave import Wave
 from source.function.sea_state_utils import wavenumber
@@ -38,6 +43,10 @@ from source.function.sea_state_utils import wavenumber
 #   drag:       viscous                                          f_visc
 #   pto:        {"stiffness": k | "cfd", "damping": b | "cfd"}   fs_pto, fd_pto
 #               ("cfd" = gains of the CFD case); absent -> no PTO
+#   learned:    grey surrogate force G (run_identify scheme surrogate):
+#               {"type": "narx", "target", "inputs", "path": "learned",
+#                "t_past_max", "t_future_max"}; learner + regressor read
+#               from <model folder>/<path> (model_dir)            f_learned
 #
 #   "cfd" in any category (pto included): {"type": "cfd", "force": <column>}
 #   prescribes a force column of the CFD case as a time series -> column
@@ -51,7 +60,8 @@ from source.function.sea_state_utils import wavenumber
 #   F_static  static force (incl. -m*g)     F_exc  excitation (fk + diffraction)
 #   F_rad     total radiation (= fr_lin)    F_drag viscous drag
 #   F_hyd     total fluid force = F_static + m*g (if static present)
-#             + F_exc + F_rad + F_drag  -> comparable to CFD fhyd_cfd
+#             + F_exc + F_rad + F_drag (+ F_learned) -> comparable to CFD fhyd_cfd
+#   F_learned learned force (only when the model has one)
 #
 # Wave components (A, w, k, phi): eta(x,t) = sum A cos(w t - k x + phi),
 # waves along +x, x = 0 at the buoy centre (wave gauge position).
@@ -69,19 +79,27 @@ from source.function.sea_state_utils import wavenumber
 
 log = logging.getLogger(__name__)
 
-# model types (model.json "type"); data-based types will be added later
-MODEL_TYPES = ("physics",)
+# model types (model.json "type"): physics (force terms, incl. a learned
+# grey term, solved by RK) | discrete (black surrogate map x(k+1), solver
+# "discrete"; model.json: "pto" and "learned" instead of force_terms)
+MODEL_TYPES = ("physics", "discrete")
 
 # force_terms keys (anything else is an error)
 FORCE_TERM_KEYS = (
     "restoring",
     "radiation",
+    "added_mass",
     "fk",
     "diffraction",
     "pressure_field",
     "drag",
     "pto",
+    "learned",
 )
+
+# learners of the surrogate models: "type" of a learned term -> class
+# (predict_one, load(folder)); also the registry of the surrogate scheme
+LEARNERS = {"narx": Narx}
 
 # solver.interpolation: all keys required, each "linear" | "cubic" (input
 # interpolated at each RK sub-stage time) or null (frozen at the step start)
@@ -141,8 +159,9 @@ class ForceTerm:
     name = "force"
     role = None
 
-    def begin_step(self, t0):
-        """Called once per outer solver step. Override to cache frozen values."""
+    def begin_step(self, t0, X0=None):
+        """Called once per outer solver step with the state at its start.
+        Override to cache frozen values."""
         pass
 
     def compute(self, t, X, interpolate=None):
@@ -216,7 +235,7 @@ class RestoringNonlinear(ForceTerm):
         self.name = name
         self._frozen_eta = 0.0
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if self.eta is not None and not self.interpolate:
             self._frozen_eta = float(self.eta(t0))
 
@@ -282,7 +301,7 @@ class ExcitationLinearConv(ForceTerm):
         self.name = name
         self._frozen = 0.0
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if not self.interpolate:
             self._frozen = float(self._interp(t0))
 
@@ -398,7 +417,7 @@ class PanelPressure(ForceTerm):
         self.name = "+".join(self.output_names)
         self.output_roles = {static_name: "static", dynamic_name: "exc"}
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if self.surface == "flat" and not self.interpolate:
             self._frozen_eta = float(self._eta_interp(t0))
 
@@ -472,7 +491,7 @@ class CFDForce(ForceTerm):
         self.name = name
         self._frozen = 0.0
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if not self.interpolate:
             self._frozen = float(self._interp(t0))
 
@@ -481,12 +500,167 @@ class CFDForce(ForceTerm):
         return float(self._interp(t)) if use_interp else self._frozen
 
 
+class LearnedForce(ForceTerm):
+    """
+    Learned force G of a grey surrogate: G(k) = learner(phi(k)), phi(k) from
+    the Regressor layout of the training (OnlineRegressor). Evaluated once
+    per outer solver step from the state at its start (begin_step) and held
+    over the RK stages: the solver dt must be the training dt.
+    Signals: eta (record, future known), x(k), xdot(k), xddot(k-1) (central
+    difference of xdot, as the handled xddot), the target = past G (output
+    feedback). Before the start, the history holds the initial state (0 for
+    xddot and G): the first t_past_max s are a transient (time margins).
+    """
+
+    role = "learned"
+
+    def __init__(self, learner, reg, target, eta_t, eta_values, name="f_learned"):
+        self.learner, self.reg, self.target, self.name = learner, reg, target, name
+        self.dt = reg.dt
+        self.t_start = float(eta_t[0])
+        n_steps = int(np.floor((float(eta_t[-1]) - self.t_start) / self.dt + 1e-9))
+        grid = self.t_start + self.dt * np.arange(n_steps + 1)
+        exo = {"eta": np.interp(grid, eta_t, eta_values)} if "eta" in reg.signals else {}
+        initial = {s: 0.0 for s in reg.signals if s not in exo}
+        self.online = reg.online(n_steps, exo, initial)
+        self.G = np.full(n_steps + 1, np.nan)
+        self.xdot = np.full(n_steps + 1, np.nan)
+        self._held = 0.0
+
+    def _k(self, t):
+        k = (t - self.t_start) / self.dt
+        if abs(k - round(k)) > 1e-6:
+            raise ValueError(
+                f"learned force: time {t} not on the training grid (dt = {self.dt} s): "
+                "the solver dt must be the training dt"
+            )
+        return int(round(k))
+
+    def _eval(self, k, X):
+        """G at step k from the state X at t_k (computed once, then stored)."""
+        if not np.isnan(self.G[k]):
+            return self.G[k]
+        sig, P = self.reg.signals, self.online.P
+        if k == 0:  # history before the start: the initial state
+            for s, v in (("x", X[0]), ("xdot", X[1])):
+                if s in sig:
+                    self.online.hist[s][: P + 1] = v
+        self.xdot[k] = X[1]
+        values = {s: v for s, v in (("x", X[0]), ("xdot", X[1])) if s in sig}
+        self.online.push(k, values)
+        if "xddot" in sig and k >= 1:
+            if k >= 2:
+                a = (self.xdot[k] - self.xdot[k - 2]) / (2 * self.dt)
+            else:
+                a = (self.xdot[1] - self.xdot[0]) / self.dt
+            self.online.push(k - 1, {"xddot": a})
+        G = self.learner.predict_one(self.online.vector(k))
+        if self.target in sig:
+            self.online.push(k, {self.target: G})
+        self.G[k] = G
+        return G
+
+    def begin_step(self, t0, X0=None):
+        self._held = self._eval(self._k(t0), X0)
+
+    def compute(self, t, X, interpolate=None):
+        # post-processing (interpolate=True, saved samples t_k): the value of
+        # the step starting at t_k; integration: the held value
+        if interpolate:
+            return self._eval(self._k(t), X)
+        return self._held
+
+
+# %% DISCRETE MODEL (black surrogate)
+
+
+class DiscreteModel:
+    """
+    Black surrogate: discrete map x(k+1) = learner(phi(k)) at the training
+    dt, solved by the "discrete" solver (SimRun). State [x, xdot], xdot =
+    backward difference of x (as in training; xdot0 at the start).
+    Signals: eta (record, future known), x(k), xdot(k), fpto(k) = -K x(k) -
+    B xdot(k) (PTO gains fed back). Before the start the history holds the
+    initial state: the first t_past_max s are a transient (time margins).
+    Same interface as Model for SimRun (initial_state, begin_step,
+    force_postprocess); next_state instead of derivative.
+    """
+
+    is_discrete = True
+    n_radiation_states = 0
+
+    def __init__(self, learner, reg, eta_t, eta_values, stiffness, damping):
+        self.learner, self.reg = learner, reg
+        self.dt = reg.dt
+        self.K, self.B = float(stiffness), float(damping)
+        self.t_start = float(eta_t[0])
+        n_steps = int(np.floor((float(eta_t[-1]) - self.t_start) / self.dt + 1e-9))
+        grid = self.t_start + self.dt * np.arange(n_steps + 1)
+        exo = {"eta": np.interp(grid, eta_t, eta_values)} if "eta" in reg.signals else {}
+        self.online = reg.online(n_steps, exo, {s: 0.0 for s in reg.signals if s not in exo})
+
+    def initial_state(self, x0=0.0, xdot0=0.0):
+        values = {"x": x0, "xdot": xdot0, "fpto": -self.K * x0 - self.B * xdot0}
+        P = self.online.P
+        for s, v in values.items():
+            if s in self.reg.signals:
+                self.online.hist[s][: P + 1] = v
+        return np.array([x0, xdot0], dtype=float)
+
+    def begin_step(self, t0, X0=None):
+        pass
+
+    def next_state(self, t, X):
+        k = (t - self.t_start) / self.dt
+        if abs(k - round(k)) > 1e-6:
+            raise ValueError(
+                f"discrete model: time {t} not on the training grid (dt = {self.dt} s): "
+                "the solver dt must be the training dt"
+            )
+        k = int(round(k))
+        values = {"x": X[0], "xdot": X[1], "fpto": -self.K * X[0] - self.B * X[1]}
+        self.online.push(k, {s: v for s, v in values.items() if s in self.reg.signals})
+        x_next = self.learner.predict_one(self.online.vector(k))
+        return np.array([x_next, (x_next - X[0]) / self.dt])
+
+    def force_postprocess(self, t_hist, X_hist):
+        """PTO force only (no force terms): fs_pto, fd_pto, fpto."""
+        fs = -self.K * X_hist[:, 0]
+        fd = -self.B * X_hist[:, 1]
+        return {"fs_pto": fs, "fd_pto": fd, "fpto": fs + fd}
+
+    @classmethod
+    def from_config(cls, model_def, eta_t, eta_values, pto=None, reference=None, model_dir=None):
+        learned = model_def.get("learned")
+        if learned is None or model_dir is None:
+            raise ValueError("discrete model: needs a 'learned' entry and model_dir (model folder)")
+        if learned.get("type") not in LEARNERS:
+            raise ValueError(f"learned: type {learned.get('type')!r}, available {list(LEARNERS)}")
+        folder = Path(model_dir) / learned["path"]
+        with open(folder / "regressor.json") as f:
+            reg = Regressor.from_dict(json.load(f))
+        spec = pto if pto is not None else model_def.get("pto")
+        if spec is None:
+            raise ValueError("discrete model: a PTO is required (model 'pto' or pto argument)")
+        gains = {}
+        for key in ("stiffness", "damping"):
+            v = spec[key]
+            if v == "cfd":
+                if reference is None or getattr(reference, key) is None:
+                    raise ValueError(f"discrete model: pto {key} 'cfd' needs a CFD case with PTO gains")
+                v = getattr(reference, key)
+            gains[key] = float(v)
+        return cls(LEARNERS[learned["type"]].load(folder), reg, eta_t, eta_values,
+                   gains["stiffness"], gains["damping"])
+
+
 # %% MODEL
 
 
 class Model:
     """
-    Equation of motion: (m + ma_inf)*xddot = sum(forces).
+    Equation of motion: (m + ma_inf)*xddot = sum(forces), ma_inf > 0 only
+    with the force term added_mass (-ma_inf*xddot moved to the left).
     Linear vs weakly nonlinear = same class, different restoring term.
     """
 
@@ -500,9 +674,9 @@ class Model:
         self.radiation_term = radiation_term
         self.n_radiation_states = n_radiation_states
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         for force in self.forces:
-            force.begin_step(t0)
+            force.begin_step(t0, X0)
 
     def derivative(self, t, X):
         F = sum(force.compute(t, X) for force in self.forces)
@@ -591,6 +765,8 @@ class Model:
             cols = [c for c, r in roles.items() if r == role]
             return np.sum([out[c] for c in cols], axis=0) if cols else np.zeros(n)
 
+        if any(r == "learned" for r in roles.values()):
+            out["F_learned"] = _sum("learned")
         has_static = any(r == "static" for r in roles.values())
         out["F_static"] = _sum("static")
         out["F_exc"] = _sum("exc")
@@ -605,8 +781,45 @@ class Model:
             + out["F_exc"]
             + out["F_rad"]
             + out["F_drag"]
+            + out.get("F_learned", 0.0)
         )
         return out
+
+    def forces_on_motion(self, t, x, xdot, exclude_roles=("pto",)):
+        """
+        Sum of the force terms evaluated along a prescribed motion (e.g. the
+        CFD x, xdot), inputs interpolated, terms whose role is in
+        exclude_roles left out. Radiation states are integrated from xdot
+        with RK4, input linear between samples (as DataHandle.processData),
+        started at 0: the first t_warmup s are not valid.
+        Not used by the pipelines (the grey surrogate learns its target
+        column as is): a tool to build or check a target.
+        """
+        t = np.asarray(t, dtype=float)
+        n = len(t)
+        X = np.zeros((n, 2 + self.n_radiation_states))
+        X[:, 0], X[:, 1] = x, xdot
+        rt = self.radiation_term
+        if rt is not None:
+            z = np.zeros((n, self.n_radiation_states))
+            for k in range(1, n):
+                h = t[k] - t[k - 1]
+                u0, u1 = X[k - 1, 1], X[k, 1]
+                uh = 0.5 * (u0 + u1)
+                k1 = rt.Ar @ z[k - 1] + rt.Br * u0
+                k2 = rt.Ar @ (z[k - 1] + 0.5 * h * k1) + rt.Br * uh
+                k3 = rt.Ar @ (z[k - 1] + 0.5 * h * k2) + rt.Br * uh
+                k4 = rt.Ar @ (z[k - 1] + h * k3) + rt.Br * u1
+                z[k] = z[k - 1] + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+            X[:, 2:] = z
+        total = np.zeros(n)
+        for force in self.forces:
+            if force.role in exclude_roles:
+                continue
+            total += np.array(
+                [float(np.squeeze(force.compute(ti, Xi, interpolate=True))) for ti, Xi in zip(t, X)]
+            )
+        return total
 
     @classmethod
     def from_config(
@@ -619,6 +832,7 @@ class Model:
         pto=None,
         interpolation=None,
         reference=None,
+        model_dir=None,
     ):
         """
         Build a Model from a model definition dict and a pre-instantiated
@@ -626,7 +840,18 @@ class Model:
         argument {"stiffness", "damping"}, used by the identification schemes
         (e.g. gains being optimised), overrides it. reference: CFD DataHandle
         of the wave case, needed by the "cfd" options (None for synthetic).
+        model_dir: folder of the model definition, needed by a learned term
+        (its learner and regressor files).
         """
+        model_type = model_def.get("type")
+        if model_type not in MODEL_TYPES:
+            raise ValueError(
+                f"model.json 'type' must be one of {list(MODEL_TYPES)}, got {model_type!r}"
+            )
+        if model_type == "discrete":
+            return DiscreteModel.from_config(
+                model_def, eta_t, eta_values, pto=pto, reference=reference, model_dir=model_dir
+            )
         interpolation = interpolation or {}
         if set(interpolation) != set(INTERPOLATION_KEYS) or not all(
             v in INTERPOLATION_KINDS for v in interpolation.values()
@@ -635,11 +860,6 @@ class Model:
                 f"solver.interpolation must give exactly the keys "
                 f'{list(INTERPOLATION_KEYS)}, each "linear", "cubic" or null; '
                 f"got {interpolation}"
-            )
-        model_type = model_def.get("type")
-        if model_type not in MODEL_TYPES:
-            raise ValueError(
-                f"model.json 'type' must be one of {list(MODEL_TYPES)}, got {model_type!r}"
             )
         body = model_def["body"]
         r = hydro_sphere.r
@@ -666,6 +886,7 @@ class Model:
 
         rest_type, rest_p = term_spec(ft.get("restoring"))
         rad_type, rad_p = term_spec(ft.get("radiation"))
+        am_type, _ = term_spec(ft.get("added_mass"))
         fk_type, fk_p = term_spec(ft.get("fk"))
         diff_type, diff_p = term_spec(ft.get("diffraction"))
         pf_type, pf_p = term_spec(ft.get("pressure_field"))
@@ -815,7 +1036,6 @@ class Model:
                 name="fr_damp",
             )
             forces.append(radiation_term)
-            ma_inf = hydro_sphere.ma_inf
             n_radiation_states = rad_ss["Ar"].shape[0]
         elif rad_type == "cfd":
             forces.append(_cfd(rad_p, "radiation cfd"))
@@ -825,6 +1045,13 @@ class Model:
             )
 
         _tag(i0, "rad")
+
+        # added mass: force -ma_inf*xddot, implicit in xddot, so it is moved
+        # to the left-hand side: (m + ma_inf)*xddot = sum(forces)
+        if am_type == "bem_inf":
+            ma_inf = hydro_sphere.ma_inf
+        elif am_type is not None:
+            raise ValueError(f"Unknown added_mass '{am_type}'. Available: bem_inf")
 
         def _conv(irf, interp_key, name):
             """Linear convolution of the measured eta with a BEM IRF."""
@@ -948,6 +1175,23 @@ class Model:
             raise ValueError(f"Unknown drag '{drag_type}'. Available: viscous, cfd")
         _tag(i0, "drag")
 
+        # learned force (grey surrogate)
+        i0 = len(forces)
+        learned = ft.get("learned")
+        if learned is not None:
+            if model_dir is None:
+                raise ValueError("learned force term: from_config needs model_dir (model folder)")
+            kind = learned.get("type")
+            if kind not in LEARNERS:
+                raise ValueError(f"learned: type {kind!r}, available {list(LEARNERS)}")
+            folder = Path(model_dir) / learned["path"]
+            with open(folder / "regressor.json") as f:
+                reg = Regressor.from_dict(json.load(f))
+            forces.append(
+                LearnedForce(LEARNERS[kind].load(folder), reg, learned["target"], eta_t, eta_values)
+            )
+        _tag(i0, "learned")
+
         return cls(
             m=m,
             forces=forces,
@@ -983,7 +1227,7 @@ class Model:
         -------
         (t_warmup, t_causal) : both in seconds, both >= 0
         """
-        ft = model_def.get("force_terms", {})
+        ft = model_def.get("force_terms") or {}  # None: discrete model
         t_warmup = 0.0
         t_causal = 0.0
 
@@ -1005,9 +1249,17 @@ class Model:
             # negative side: non-causal end clip
             t_causal = max(t_causal, float(abs(t_irf[0])))
 
+        # learned term: its inputs need the physics terms valid (training
+        # used the same margins), then a full regressor history (held
+        # constant before the start); eta future beyond the record is held
+        learned = ft.get("learned") or model_def.get("learned")
+        if learned is not None:
+            t_warmup += float(learned["t_past_max"])
+            t_causal += float(learned["t_future_max"])
+
         return float(t_warmup), float(t_causal)
 
     @staticmethod
     def needs_wave_components(model_def: dict) -> bool:
         """True if any force term of the model uses the wave components."""
-        return _uses_panels(model_def.get("force_terms", {}))
+        return _uses_panels(model_def.get("force_terms") or {})
