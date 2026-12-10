@@ -32,7 +32,7 @@ Option `[3]` is useful to keep previous identification results while running a n
 |---|---|---|
 | `"viscous_drag"` | identify a viscous drag coefficient given a base model to fit CFD reference data | see [Scheme: `viscous_drag`](#scheme-viscous_drag) |
 | `"pi_gain"` | find optimal PI gains (PTO stiffness and damping) per sea state that maximize the mean absorbed power | see [Scheme: `pi_gain`](#scheme-pi_gain) |
-| `"surrogate"` | identify a data-driven model, grey (learned force in Newton's law) or black (discrete map of the motion), with a hyperparameter search; learners: `narx` (planned: `nn`) | see [Scheme: `surrogate`](#scheme-surrogate). Own input keys |
+| `"surrogate"` | identify a data-driven model, grey (learned force in Newton's law) or black (discrete map of the motion), with a hyperparameter search; learners: `narx`, `nn` | see [Scheme: `surrogate`](#scheme-surrogate). Own input keys |
 
 ### what it does
 
@@ -363,7 +363,7 @@ Contains the figures associated with the identification in `.png` format.
 Identifies a data-driven model from CFD runs, with a hyperparameter search. Two choices define a surrogate:
 
 - **structure** (how the learned part enters the equations): [`grey`](#structure-grey) or [`black`](#structure-black);
-- **model** (the learner, the algorithm that fits the learned part): [`narx`](#model-narx); planned: [`nn`](#model-nn-planned) (one branch per learner).
+- **model** (the learner, the algorithm that fits the learned part): [`narx`](#model-narx) or [`nn`](#model-nn).
 
 Both structures are control oriented: the PTO force is always explicit (grey: PTO term; black: PTO force from the gains, fed back as an input). Every learner works with both structures: the structure, the data, the regressor, the search and the outputs are common; only `hyperparameter.specific` and the `learned/` files depend on the learner.
 
@@ -420,7 +420,7 @@ Every key is required (`null` = none); a missing or unknown key stops the run.
 | Field | Type | Options / values | Description |
 |---|---|---|---|
 | `scheme` | `string` | `"surrogate"` | Identification scheme |
-| `model` | `string` | `"narx"` | Learner, see [Model: `narx`](#model-narx) |
+| `model` | `string` | `"narx"`, `"nn"` | Learner, see [Model: `narx`](#model-narx), [Model: `nn`](#model-nn) |
 | `structure` | `dict` | see [`structure`](#structure) | Grey or black structure |
 | `data` | `dict` | see [`data`](#data) | Train, validation and test cases |
 | `target` | `string` | grey: a force column of the handled data · black: `"x"` | What the model must reproduce |
@@ -519,9 +519,74 @@ Kolmogorov–Gabor polynomial of the regressor vector, full expansion up to `deg
 - `learned/narx.json`: degree, normalisers (per signal and output), coefficients \(\theta\) (on the normalised regressor and output), term names, fit info; `learned/regressor.json`: the window layout.
 - Stability: the learned force is explicit (held over the step). Long collinear windows can give large cancelling coefficients that act as a strong negative damping: the simulation then diverges (unstable when \(c\,\Delta t/(m + m_a) > 2\)). The cost `"response"` rejects such models.
 
-### Model: `nn` (planned)
+### Model: `nn`
 
-Neural networks on the same regressor and structures (branch `claude_nn`): MLP, temporal convolution network, residual network, with a learning rate scheduler and repeated trainings per hyperparameter set. Not implemented yet, see the [roadmap](../roadmap.md).
+Neural network (PyTorch, `source/classes/NN.py`) from the regressor vector \(\varphi(k)\) to the learned output, on both structures. It needs `torch` in the environment (see [Getting started](../getting_started.md)); it is imported only when an `nn` model is used.
+
+Every `specific` key is required (`null` where unused). Each can be a value, a list or a range (see [`hyperparameter`](#hyperparameter)).
+
+| `specific` key | Values | Description |
+|---|---|---|
+| `network` | `"mlp"`, `"resnet"`, `"tcn"` | architecture, see below |
+| `n_layers` | int ≥ 0 | mlp: hidden layers; resnet, tcn: residual blocks |
+| `n_units` | int ≥ 1 | width: units per layer (mlp, resnet), channels (tcn) |
+| `kernel_size` | int ≥ 1 | tcn only: kernel of the convolutions |
+| `dilation_base` | int ≥ 1 | tcn only: block \(i\) has dilation `dilation_base`\(^i\) |
+| `activation` | `"tanh"`, `"relu"`, `"gelu"`, `"silu"`, `"mish"` | hidden activation (`silu` = swish \(x\,\sigma(x)\); `mish` = \(x \tanh(\ln(1 + e^x))\)) |
+| `dropout` | 0 ≤ p < 1 | dropout after each hidden layer / block (0 or `null` = none) |
+| `optimizer` | `"adam"`, `"adamw"` | `adamw`: decoupled weight decay |
+| `learning_rate` | float | initial learning rate (peak for `onecycle`) |
+| `weight_decay` | float | L2 (`adam`) or decoupled (`adamw`) weight decay, 0 or `null` = none |
+| `batch_size` | int | mini-batch size |
+| `max_epochs` | int | maximum epochs |
+| `patience` | int | early stopping: epochs without a better validation loss before a run stops |
+| `grad_clip` | float | maximum gradient norm, per run (`null` = no clipping) |
+| `scheduler` | `"none"`, `"step"`, `"exponential"`, `"cosine"`, `"plateau"`, `"onecycle"` | learning rate scheduler, see below |
+| `scheduler_gamma` | float | factor of `step`, `exponential`, `plateau` |
+| `scheduler_step` | int | epochs: period of `step`, patience of `plateau` |
+| `min_lr` | float | floor of `cosine` and `plateau` |
+| `loss` | `"mse"`, `"huber"` | training loss on the normalised output (`huber`: \(\delta = 1\), less sensitive to peaks) |
+| `n_run` | int ≥ 1 | trainings of the same hyperparameter set, see [Repeated trainings](#nn-repeated-trainings) |
+| `seed` | int | random seed (initialisation, mini-batch order): results are reproducible |
+
+**Networks** (all end with a linear output layer, one output):
+
+- `mlp`: `n_layers` fully connected hidden layers of `n_units`, activation and dropout after each.
+- `resnet`: an input layer to `n_units`, then `n_layers` residual blocks \(h \leftarrow h + W_2\,a(W_1\,a(h))\). The skip connections make deeper networks easier to train.
+- `tcn` (temporal convolution network): \(\varphi(k)\) is rearranged as a short sequence, one channel per signal, one position per lag (from the largest past lag to the largest future lag; zero where a signal has no lag at that position). A 1×1 convolution to `n_units` channels, then `n_layers` residual blocks of two dilated convolutions (`kernel_size`, dilation `dilation_base`\(^i\), same length, non causal: the sequence is only the regressor window), then the flattened sequence to the output. It uses the time order of the lags, which the mlp ignores. Slower to train than the mlp.
+
+**Training**: mini-batches of the training samples, Adam or AdamW, optional gradient clipping, and the scheduler:
+
+| `scheduler` | Learning rate |
+|---|---|
+| `none` | constant |
+| `step` | × `scheduler_gamma` every `scheduler_step` epochs |
+| `exponential` | × `scheduler_gamma` every epoch |
+| `cosine` | cosine decay from `learning_rate` to `min_lr` over `max_epochs` |
+| `plateau` | × `scheduler_gamma` when the validation loss (mean over the runs) has not improved for `scheduler_step` epochs, down to `min_lr` |
+| `onecycle` | rises to `learning_rate` then decays, per mini-batch, over `max_epochs` |
+
+Early stopping: after every epoch the validation loss of each run is computed (the validation split of [`data`](#data), so an `nn` always needs a validation split); each run keeps the weights of its best epoch, and training stops when every run has gone `patience` epochs without improving. A run that stops improving keeps training until all runs stop, but its best weights are not changed.
+
+#### NN: repeated trainings
+
+A network fit depends on its random initialisation and mini-batch order. With `n_run` > 1, each hyperparameter set is trained `n_run` times (each run its own initialisation and batch order), and:
+
+- the trial cost (`target` or `response`, every split) is the **mean over the runs**; `trials.csv` also has `cost_validation_std`, `cost_validation_min` and `best_run`;
+- one run whose simulation diverges (cost `response`) **fails the trial**;
+- the **delivered model** is the run of the best trial with the lowest validation cost; the other runs are dropped (`model.json` + `learned/` hold one network).
+
+So the search selects a hyperparameter set that trains well on average, not one lucky initialisation.
+
+The runs are trained together as one ensemble (weights with a leading run dimension, independent gradients): on the GPU (CUDA) when the estimated memory of the whole ensemble is below 80 % of the free GPU memory, otherwise on the CPU (logged). The device is in `trials.csv` (`device`). The GPU runs in full float32 (TF32 disabled), so training is reproducible and a simulation (on the CPU, one step at a time) gives the same outputs as on the GPU to round-off.
+
+!!! note "No pruning"
+    Optuna can stop poor trials partway through training (pruning). It is not used: with `n_run` runs trained together and a cost that is the mean over the runs (and with cost `response`, a simulation after training), there is no reliable intermediate value to prune on.
+
+- Normalisation: one normaliser per signal fitted on the training data, output included (as NARX). Unlike NARX it changes the fit: keep `"zscore"` unless searched on purpose.
+- `trials.csv` NN columns: `n_params` (one network), `epochs` (trained), `best_epoch_mean`, `device`, `fit_time`.
+- `learned/nn.json`: hyperparameters, normalisers, feature names, tcn layout, fit info, learning curves (per run, train and validation loss per epoch); `learned/nn.pt`: weights of the delivered network; `learned/regressor.json`: the window layout.
+- Stability: as NARX, a learned force held over the step or a discrete map can diverge in simulation although its one-step cost is low. Select with cost `"response"` when the model feeds back its own outputs (black, or grey with output feedback).
 
 ### Output
 
@@ -529,7 +594,7 @@ Neural networks on the same regressor and structures (branch `claude_nn`): MLP, 
 out/identified_case/<name>/
 ├── <name>.json, run.log
 ├── model.json                ← best model (grey: physics + learned term; black: type discrete)
-├── learned/                  ← learner files (narx.json), regressor.json
+├── learned/                  ← learner files (narx.json, or nn.json + nn.pt), regressor.json
 └── identification/
     ├── result.json           ← search, best trial, costs, simulated response cost, HIVE metrics
     ├── data/
@@ -554,8 +619,8 @@ To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. T
 - **3 Hyperparameter search**: cost of every trial per split and validation vs test; cost against each searched hyperparameter; parallel coordinates (one line per trial through its hyperparameter values and validation cost, colored by the cost, best trial in black, failed trials dashed); the 10 best trials; the failed trials grouped by reason.
 - **4 One-step fit**: target and one-step prediction per split (60 s window and scatter of all cases), one-step NRMSE per case.
 - **5 Simulated response**: simulated x of the best model against the CFD per case (60 s after the warm-up, divergence time when it diverged), main HIVE metrics per case.
-- **6 Learned model**: learner specific. NARX: the largest terms (coefficients on the normalised regressor and output, share of the sum of their magnitudes).
-- **Appendix A**: every trial (one-step and response costs per split, condition number). **Appendix B**: the identify config and `model.json`, verbatim.
+- **6 Learned model**: learner specific. NARX: the largest terms (coefficients on the normalised regressor and output, share of the sum of their magnitudes). NN: the architecture (network, layers, width, activation, parameters, delivered run), the training settings, and the learning curves of the delivered run (train and validation loss per epoch, best epoch marked).
+- **Appendix A**: every trial (one-step and response costs per split; last column: condition number for NARX, standard deviation of the validation cost over the runs for NN). **Appendix B**: the identify config and `model.json`, verbatim.
 
 ### MLflow tracking
 

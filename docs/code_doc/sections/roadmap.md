@@ -55,7 +55,7 @@ The signal 3 PTO multisine has its own frequency step (period 343.2 s) but is ev
 ### 1. merge system identification to run_identify pipeline. Plan on reference dataset type (specific signal) (need report)
 ### 2. merge SINDY to run_identify pipeline (need report): as a learner of the `surrogate` scheme (one branch, like NARX)
 ### 3. surrogate scheme: rollout training (`training.mode: "rollout"`, multi-step cost over `horizon`): to do. Iterative optimiser needed (NARX: Levenberg–Marquardt refinement from the one-step fit; NN: backpropagation through time; grey: gradients through RK4 and the physics terms)
-### 4. surrogate scheme: neural networks (1D CNN, RNN, DNN), on the cluster (Optuna journal storage, shared MLflow store)
+### 4. surrogate scheme: neural networks. Done (12/2026): learner `nn` (mlp, resnet, tcn; `n_run` repeated trainings, GPU when the ensemble fits). Optuna pruning dropped (no reliable intermediate value with `n_run` and cost `response`). To discuss: recurrent networks (GRU, LSTM: a hidden state carried across steps instead of the regressor window); running on the cluster (Optuna journal storage, shared MLflow store)
 ### 5. surrogate scheme: noise and wave forecast on the regressor inputs (run_validate option, Regressor hook)
 
 ---

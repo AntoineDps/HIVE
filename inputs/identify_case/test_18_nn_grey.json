@@ -1,0 +1,88 @@
+{
+  "scheme": "surrogate",
+  "model": "nn",
+  "structure": {
+    "type": "grey",
+    "body": "r5_m40",
+    "force_terms": {
+      "restoring": "nonlinear_eta"
+    },
+    "solver": {
+      "method": "RK4",
+      "dt": 0.05,
+      "interpolation": {
+        "restoring": "linear",
+        "excitation": "linear",
+        "cfd": "linear"
+      }
+    }
+  },
+  "data": {
+    "train": [
+      "test_0_handle_case"
+    ],
+    "validation": {
+      "cases": null,
+      "fraction": 0.2
+    },
+    "test": [
+      "all_cases/Hs2p0_Te8p0_d140000_k-480000"
+    ]
+  },
+  "target": "fhd_nl_eta_r",
+  "inputs": [
+    "eta",
+    "x",
+    "xdot"
+  ],
+  "hyperparameter": {
+    "search": "grid",
+    "n_trials": null,
+    "cost": "response",
+    "t_past": {
+      "eta": 1.0,
+      "x": 0.1,
+      "xdot": 0.5,
+      "fhd_nl_eta_r": 0
+    },
+    "t_future": {
+      "eta": 0.5
+    },
+    "normalization": "zscore",
+    "specific": {
+      "network": [
+        "mlp",
+        "resnet",
+        "tcn"
+      ],
+      "n_layers": 2,
+      "n_units": 32,
+      "kernel_size": 3,
+      "dilation_base": 2,
+      "activation": "mish",
+      "dropout": 0.0,
+      "optimizer": "adamw",
+      "learning_rate": 0.003,
+      "weight_decay": 0.0001,
+      "batch_size": 256,
+      "max_epochs": 100,
+      "patience": 15,
+      "grad_clip": 1.0,
+      "scheduler": "cosine",
+      "scheduler_gamma": null,
+      "scheduler_step": null,
+      "min_lr": 1e-05,
+      "loss": "mse",
+      "n_run": 3,
+      "seed": 0
+    }
+  },
+  "training": {
+    "mode": "one_step",
+    "horizon": null
+  },
+  "tracking": {
+    "mlflow": true,
+    "experiment": "hive_tests"
+  }
+}

@@ -4,7 +4,10 @@
 
 Depending on the run type the requirements can be:
 
-- environment **surrogate**, created from `environment.yml` at the root of `code/`: `conda env create -f environment.yml`, then `conda activate surrogate`
+- environment **surrogate**, created from `environment.yml` at the root of `code/`: `conda env create -f environment.yml`, then `conda activate surrogate`. It includes PyTorch (CUDA 12.6 build; it runs on the CPU without a GPU) for the `nn` learner of the surrogate scheme.
+
+    !!! warning "Windows: OpenMP conflict between PyTorch and conda"
+        PyTorch ships its own `libiomp5md.dll`, which conflicts with the one of the conda numpy/MKL (`OMP: Error #15 ... libiomp5md.dll already initialized`). Fix used here: rename `envs/surrogate/Lib/site-packages/torch/lib/libiomp5md.dll` to `libiomp5md.dll.bak` (torch then uses the conda copy). Do not set `KMP_DUPLICATE_LIB_OK`, which can give wrong results.
 - A HydroSphere BEM pickle file (`r5_m40.pkl` is the project default) placed under `source/models/bem/<name_pkl>/<name_pkl>.pkl` for validation and/or identification  pipeline
 - A reference raw dataset folder placed under 'data/cfd/' for handle pipeline
 - A reference handled dataset (`.csv`) for validation and identification pipeline placed under `data/handled/`
