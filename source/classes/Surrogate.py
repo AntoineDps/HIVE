@@ -13,6 +13,7 @@ from source.classes.Metric import Metric
 from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
 from source.classes.Regressor import Regressor
+from source.config import MLFLOW_DIR
 from source.classes.Model import LEARNERS, Model
 
 """
@@ -33,7 +34,8 @@ from source.classes.Model import LEARNERS, Model
 #                   waves and on train + validation.
 #                   Outputs: model.json + learned/ (best trial), result.json,
 #                   data/ (trials.csv, one-step predictions, simulations),
-#                   plots/.
+#                   plots/. tracking.mlflow: the same in MLflow (Tracking),
+#                   out/ stays the reference.
 #
 # Author:          Antoine
 # Collaborator:    Bona, Bruno, Edoardo
@@ -79,8 +81,6 @@ def _check(p: dict):
         # TODO rollout training: multi-step cost over training.horizon s
         # (iterative optimiser: LM refinement for narx, BPTT for nn)
         raise NotImplementedError("training.mode 'rollout': not implemented yet")
-    if p["tracking"]["mlflow"]:
-        raise NotImplementedError("tracking.mlflow: not implemented yet (step 9)")
     cls = MODELS[p["model"]]
     unknown = set(hp["specific"]) - set(cls.HYPERPARAMETERS)
     missing = set(cls.HYPERPARAMETERS) - set(hp["specific"])
@@ -204,6 +204,87 @@ def _fit(feed, cls, params):
     return reg, model
 
 
+# %% TRACKING (MLflow)
+
+
+class Tracking:
+    """
+    MLflow view of a surrogate identification (tracking.mlflow): one parent
+    run per run_identify (params of the search, best costs, HIVE metric
+    means, plots, tag out_dir), one nested run per trial (its
+    hyperparameters, costs, fit info, status). Store: config.MLFLOW_DIR
+    (SQLite mlflow.db + artifacts/), experiment = tracking.experiment
+    (default "surrogate"). Disabled: every method does nothing.
+    """
+
+    def __init__(self, p: dict):
+        self.on = bool(p["tracking"]["mlflow"])
+        if not self.on:
+            return
+        import mlflow
+
+        self.mlflow = mlflow
+        MLFLOW_DIR.mkdir(parents=True, exist_ok=True)
+        mlflow.set_tracking_uri(f"sqlite:///{(MLFLOW_DIR / 'mlflow.db').as_posix()}")
+        name = p["tracking"]["experiment"] or "surrogate"
+        if mlflow.get_experiment_by_name(name) is None:
+            mlflow.create_experiment(name, artifact_location=(MLFLOW_DIR / "artifacts" / name).as_uri())
+        mlflow.set_experiment(name)
+        hp = p["hyperparameter"]
+        mlflow.start_run(tags={"scheme": "surrogate", "model": p["model"],
+                               "structure": p["structure"]["type"], "target": p["target"]})
+        mlflow.log_params({
+            "body": p["structure"]["body"], "inputs": ",".join(p["inputs"]),
+            "search": hp["search"], "cost": hp["cost"], "n_trials": hp["n_trials"],
+            "train": ",".join(p["data"]["train"]), "test": ",".join(p["data"]["test"]),
+            "validation": json.dumps(p["data"]["validation"]),
+            "force_terms": json.dumps(p["structure"]["force_terms"]),
+        })
+        log.info("MLflow: experiment '%s', store %s", name, MLFLOW_DIR)
+
+    @staticmethod
+    def _finite(d: dict) -> dict:
+        return {k: float(v) for k, v in d.items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(v)}
+
+    def trial(self, rec: dict):
+        if not self.on:
+            return
+        mlflow = self.mlflow
+        with mlflow.start_run(run_name=f"trial_{rec['number']}", nested=True):
+            mlflow.log_params(rec["params"])
+            keys = [k for k in rec if k.startswith(("cost", "onestep_", "response_"))]
+            keys += ["n_features", "n_terms", "rank", "cond", "time"]
+            mlflow.log_metrics(self._finite({k: rec.get(k) for k in keys}))
+            mlflow.set_tags({"status": rec["status"], "error": rec.get("error") or ""})
+
+    def best(self, result: dict):
+        if not self.on:
+            return
+        b = result["best"]
+        self.mlflow.log_params({f"best.{k}": v for k, v in b["params"].items()})
+        m = {f"best_{k}": b[k] for k in ("cost_train", "cost_validation", "cost_test")}
+        m.update({f"best_response_{s}": v for s, v in result["best_response"].items()})
+        for g, met in result["metrics"].items():
+            m.update({f"{g}.{k}": v for k, v in met["mean"].items()})
+        m["n_failed"] = result["n_failed"]
+        self.mlflow.log_metrics(self._finite(m))
+
+    def finish(self, out_dir):
+        if not self.on:
+            return
+        mlflow = self.mlflow
+        mlflow.set_tags({"mlflow.runName": out_dir.name, "out_dir": str(out_dir)})
+        plots = out_dir / "identification" / "plots"
+        if plots.is_dir():
+            mlflow.log_artifacts(str(plots), "plots")
+        for f in (out_dir / "identification" / "result.json", out_dir / "model.json"):
+            if f.is_file():
+                mlflow.log_artifact(str(f))
+        mlflow.end_run()
+        log.info("MLflow: run '%s' logged", out_dir.name)
+
+
 # %% OPTIMIZER — RUN
 
 
@@ -238,7 +319,15 @@ def run(opt, feed, config):
         out["cost"] = out["cost_validation"]
         return out
 
-    records, best = Optimizer.search(space, hp["search"], objective, n_trials=hp["n_trials"])
+    tracking = Tracking(p)
+    try:
+        records, best = Optimizer.search(
+            space, hp["search"], objective, n_trials=hp["n_trials"], on_trial=tracking.trial
+        )
+    except Exception:
+        if tracking.on:
+            tracking.mlflow.end_run(status="FAILED")
+        raise
 
     # best model: refit (deterministic) and one-step predictions per segment
     params = Optimizer.unflatten(best["params"])
@@ -302,8 +391,9 @@ def run(opt, feed, config):
         "t_warmup": float(getattr(feed, "t_warmup", 0.0)) + reg.max_past * feed.dt,
         "t_causal": float(getattr(feed, "t_causal", 0.0)) + reg.max_future * feed.dt,
     }
-    # fitted objects for save() (result.json holds JSON values only)
-    opt.surrogate = {"model": model, "reg": reg, "params": p}
+    tracking.best(result)
+    # fitted objects for save() and finish() (result.json holds JSON values only)
+    opt.surrogate = {"model": model, "reg": reg, "params": p, "tracking": tracking}
     grids = {"trials": records, "predictions": predictions, "references": refs, "groups": groups,
              "margins": (tw, tc), "varying": [n for n, s in space.items() if isinstance(s, (list, dict))]}
     return result, grids, {"best": sims}
@@ -329,6 +419,11 @@ def save(opt, result, out_dir):
     with open(out_dir / "model.json", "w") as f:
         json.dump(md, f, indent=2)
     log.info("Model saved: %s + learned/", out_dir / "model.json")
+
+
+def finish(opt, out_dir):
+    """After the plots (run_identify): close the MLflow run with the plots."""
+    opt.surrogate["tracking"].finish(out_dir)
 
 
 def log_result(result):

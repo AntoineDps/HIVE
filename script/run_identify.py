@@ -337,6 +337,9 @@ def main():
     log.info("Generating plots...")
     log.info("Generating plots in %s", plots_dir)
     opt.run_plots(config, feed, simruns_by_method, result, grids_by_method, plots_dir)
+    # optional scheme hook after the outputs (surrogate: MLflow run closed)
+    if hasattr(scheme_module, "finish"):
+        scheme_module.finish(opt, out_dir)
 
     log.info("Done.")
 
