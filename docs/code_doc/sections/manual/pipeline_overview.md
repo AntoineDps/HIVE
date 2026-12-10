@@ -9,7 +9,7 @@ HIVE is built around pipelines ran via scripts, each driven by a JSON input file
 | `run_handle_data` | Reads raw CFD time series, applies cut times and optional resampling, computes wave parameters, decomposes the wave and computes hydrodynamic quantities, saves one processed dataset per case | `inputs/handle_case/<name>.json` | `data/handled/<name>/` |
 | `run_validate` | Loads processed datasets (or generates synthetic waves) and `model.json` files, runs the forward simulations via `SimRun` and saves the simulated time series. No metric, no plot | `inputs/validate_case/<name>.json` | `out/validated_case/<name>/` |
 | `run_metric` | Reloads a `run_validate` output folder, computes all metrics against the CFD or a model reference, and makes the time series and metric plots | `inputs/metric_case/<name>.json` | `out/validated_case/<validated_case>/` (metric/, plots/) |
-| `run_identify` | Uses a scheme module (`viscous_drag` or `pi_gain`) to identify model parameters from CFD data or synthetic waves, writes the identified `model.json` (viscous drag) and the results | `inputs/identify_case/<name>.json` | `out/identified_case/<name>/` |
+| `run_identify` | Uses a scheme module (`viscous_drag`, `pi_gain` or `surrogate`) to identify model parameters or data-driven models from CFD data or synthetic waves, writes the identified `model.json` (viscous drag; surrogate: + `learned/`) and the results | `inputs/identify_case/<name>.json` | `out/identified_case/<name>/` |
 
 Each script reads the input `.json` file given by the `--case <name>.json` argument. The stem of that filename becomes the output folder name — choose stems that are short, lowercase, and use underscores.
 

@@ -32,6 +32,7 @@ Option `[3]` is useful to keep previous identification results while running a n
 |---|---|---|
 | `"viscous_drag"` | identify a viscous drag coefficient given a base model to fit CFD reference data | see [Scheme: `viscous_drag`](#scheme-viscous_drag) |
 | `"pi_gain"` | find optimal PI gains (PTO stiffness and damping) per sea state that maximize the mean absorbed power | see [Scheme: `pi_gain`](#scheme-pi_gain) |
+| `"surrogate"` | identify a data-driven model (NARX), grey (learned force in Newton's law) or black (discrete map of the motion), with a hyperparameter search | see [Scheme: `surrogate`](#scheme-surrogate). Own input keys |
 
 ### what it does
 
@@ -142,7 +143,8 @@ The base model with `"drag": "viscous"`, renamed after the config, and the ident
     "diffraction": "linear_conv",
     "pressure_field": null,
     "drag": "viscous",
-    "pto": {"stiffness": "cfd", "damping": "cfd"}
+    "pto": {"stiffness": "cfd", "damping": "cfd"},
+    "learned": null
   },
   "identified": {
     "c_v": 27912.7,
@@ -353,3 +355,145 @@ Contains the data used to generate the figures associated with the identificatio
 #### plots (identification/plots/*.png)
 
 Contains the figures associated with the identification in `.png` format.
+
+---
+
+## Scheme: `surrogate`
+
+Identifies a data-driven model from CFD runs. Two axes:
+
+- **model** (the learner): `"narx"` for now (SINDy and neural networks will follow, one branch each);
+- **structure**:
+    - **grey**: Newton's law kept, a learned force \(G\) added to the chosen physics force terms, solved by the RK solver:
+      \((m + m_{a,\infty})\,\ddot x = \sum F_{physics}(x, \dot x, t) + G(\varphi(k)) + F_{pto}\)
+      (\(m_{a,\infty}\) only if radiation is a physics term);
+    - **black**: a discrete map of the motion \(x(k+1) = G(\varphi(k))\), \(\dot x\) = backward difference of \(x\), solved by the `discrete` solver.
+
+Both are control oriented: the PTO force is always explicit (grey: PTO term; black: PTO force from the gains, fed back as an input).
+
+### workflow
+
+1. `DDFeed` loads the train, validation and test cases and builds the target of each sample:
+    - grey: \(G = f_{target} - m g + m_{a,\infty}\ddot x - \sum F_{physics}\), the physics terms evaluated on the CFD motion (radiation states integrated from the CFD velocity), \(\ddot x\) the handled `xddot`. Samples inside the physics time margins are left out;
+    - black: \(x(k+1)\).
+2. `Regressor` builds the regressor vector \(\varphi(k)\) from the windows `t_past` / `t_future` (lag spacing = data `dt`). Training and simulation use the same layout (offline matrix, online buffer).
+3. `Optimizer.search` runs the trials (`none`, `grid` or `bayesian` with Optuna). Each trial fits the learner on the training samples (one-step least squares) and computes its cost on train, validation and test; the validation cost selects the best trial. A failed trial (too large model, diverged simulation) is recorded and skipped.
+4. The best model is simulated on every case (`Optimizer.simulate`) and scored with the HIVE metrics (`Metric.compute_all`) on the test waves and on train + validation.
+5. `model.json` + `learned/` are written, ready to copy to `source/models/<name>/` and use in [run_validate](run_validate.md).
+
+### input JSON config
+
+Same layout for every learner; only `hyperparameter.specific` depends on the model.
+
+```json
+{
+  "scheme": "surrogate",
+  "model": "narx",
+  "structure": {
+    "type": "grey",
+    "body": "lin",
+    "force_terms": {"restoring": "linear", "radiation": "state_space", "fk": "linear_conv",
+                    "diffraction": "linear_conv", "pressure_field": null, "drag": null},
+    "solver": {"method": "RK4", "dt": 0.05,
+               "interpolation": {"restoring": "linear", "excitation": "linear", "cfd": "linear"}}
+  },
+  "data": {
+    "train": ["test_0_handle_case"],
+    "validation": {"cases": null, "fraction": 0.2},
+    "test": ["all_cases/Hs2p0_Te8p0_d140000_k-480000"]
+  },
+  "target": "fhyd_cfd",
+  "inputs": ["eta", "x", "xdot"],
+  "hyperparameter": {
+    "search": "grid",
+    "n_trials": null,
+    "cost": "target",
+    "t_past": {"eta": [0, 0.2], "x": 0.1, "xdot": 0.1, "fhyd_cfd": [0, 0.1]},
+    "t_future": {"eta": [0, 0.2]},
+    "normalization": "zscore",
+    "specific": {"degree": [1, 2, 3]}
+  },
+  "training": {"mode": "one_step", "horizon": null},
+  "tracking": {"mlflow": false, "experiment": null}
+}
+```
+
+Every key is required (`null` = none); a missing or unknown key stops the run.
+
+#### top-level entries
+
+| Field | Type | Options / values | Description |
+|---|---|---|---|
+| `scheme` | `string` | `"surrogate"` | Identification scheme |
+| `model` | `string` | `"narx"` | Learner |
+| `structure` | `dict` | see below | Grey or black structure |
+| `data` | `dict` | see below | Train, validation and test cases |
+| `target` | `string` | grey: a CFD force column (`fhyd_cfd`: total fluid force, no gravity) · black: `"x"` | What the model must reproduce |
+| `inputs` | `list` | grey: `eta`, `x`, `xdot`, `xddot` · black: `eta`, `x`, `xdot`, `fpto` | Signals of the regressor |
+| `hyperparameter` | `dict` | see below | Search and hyperparameters |
+| `training` | `dict` | `{"mode": "one_step", "horizon": null}` | `"one_step"`: least squares on the one-step prediction. `"rollout"` (multi-step cost over `horizon` s): not implemented yet |
+| `tracking` | `dict` | `{"mlflow": bool, "experiment": string \| null}` | MLflow view of the run (see below) |
+
+#### `structure`
+
+| Field | Description |
+|---|---|
+| `type` | `"grey"` or `"black"` |
+| `body` | model folder under `source/models/` giving the body and BEM data (mass, added mass, radiation, excitation). Must define `body.hydro_sphere_pkl` |
+| `force_terms` | grey: the physics force terms, same keys as a [model](model.md) without `pto` and `learned` (PTO = gains of each case). black: `null` |
+| `solver` | grey: [solver](solver.md) settings, `dt` must be the data `dt`. black: `null` |
+
+#### `data`
+
+Entries are handled folders under `data/handled/` (every wave of the folder) or `"<folder>/<case>"` for one wave (`<case>` = the file stem, e.g. `Hs2p0_Te6p5_d120000_k-430000`). A wave may appear in one split only. Validation: give exactly one of
+
+- `cases`: a list of entries;
+- `fraction`: the last fraction (in time) of every training record.
+
+#### `hyperparameter`
+
+| Field | Description |
+|---|---|
+| `search` | `"none"`: every hyperparameter one value, one trial · `"grid"`: every combination of the lists · `"bayesian"`: Optuna TPE, `n_trials` trials; a list is a categorical choice, `{"low", "high", "log", "step"}` a range |
+| `n_trials` | number of trials of `"bayesian"` (`null` otherwise) |
+| `cost` | validation cost that selects: `"target"` = one-step NRMSE of the target · `"response"` = NRMSE of the simulated \(x\) against the CFD (a diverged simulation fails the trial) |
+| `t_past` | `{signal: seconds}` past window of every input, plus (grey) the target for output feedback (0 = no feedback). Multiples of the data `dt` |
+| `t_future` | `{"eta": seconds}` future window (exogenous wave only) |
+| `normalization` | `"none"`, `"zscore"`, `"minmax"`, `"maxabs"`: scaling of the regressor entries (training statistics) |
+| `specific` | hyperparameters of the learner. NARX: `degree` 1–3 |
+
+Every hyperparameter can be a single value or a list (grid / categorical).
+
+!!! note "One-step cost and simulation"
+    A one-step fit with output feedback (past target values, true values in training) can reach a very low one-step cost and still diverge when simulated with its own outputs. Use `cost: "response"` to select on the simulated motion; the best model is simulated anyway, and its response cost and HIVE metrics are in `result.json`.
+
+### NARX
+
+Kolmogorov–Gabor polynomial of the regressor vector, full expansion up to `degree` (constant included, no term selection), fitted by linear least squares (`numpy.linalg.lstsq`, SVD). `degree: 1` is an ARX model. Report notation: `t_past` of the output = \(n_a\), of an input = \(n_b\), `t_future` = input advance. The number of terms is \(\binom{n+d}{d}\) for \(n\) regressor entries: a trial whose regression matrix exceeds 2 GiB fails with a clear error. The rank and condition number of every fit are in `trials.csv`.
+
+### Output
+
+```
+out/identified_case/<name>/
+├── <name>.json, run.log
+├── model.json                ← best model (grey: physics + learned term; black: type discrete)
+├── learned/                  ← narx.json (coefficients, scaling, term names), regressor.json
+└── identification/
+    ├── result.json           ← search, best trial, costs, simulated response cost, HIVE metrics
+    ├── data/
+    │   ├── trials.csv        ← one row per trial: hyperparameters, costs, fit info, status
+    │   ├── onestep_<split>_<case>.csv   ← best model one-step prediction (t, y, y_hat)
+    │   ├── <case>_simulation.csv        ← best model simulated on each case
+    │   └── metrics.csv       ← HIVE metrics per case (test, train_validation)
+    └── plots/                ← search, hyperparameters, fit (one-step), response (simulated x)
+```
+
+To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. A grey model has the force term `"learned": {"type": "narx", "target", "inputs", "path": "learned", "t_past_max", "t_future_max", ...}`; a black model has `"type": "discrete"`, `"force_terms": null`, `"pto"` and `"learned"`. The time margins add the regressor history (`t_past_max`, held constant before the start) and the wave future (`t_future_max`).
+
+### MLflow tracking
+
+With `"tracking": {"mlflow": true}` the run is also logged to MLflow (`out/` stays the reference): one parent run per identification (search settings, best hyperparameters and costs, HIVE metric means, plots, `result.json`, `model.json`, tag `out_dir`) and one nested run per trial (hyperparameters, costs, fit info, status). Store: `MLFLOW_DIR` of `source/config.py` (SQLite `mlflow.db` + `artifacts/`), overridden by the environment variable `HIVE_MLFLOW_DIR`. Experiment: `tracking.experiment` (default `"surrogate"`). To browse:
+
+```bash
+mlflow ui --backend-store-uri sqlite:///C:/Users/<user>/PhD/research/projects/mlflow_data/wec_modeling_benchmark/mlflow.db
+```
