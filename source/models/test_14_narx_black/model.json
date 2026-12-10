@@ -1,13 +1,13 @@
 {
   "name": "test_14_narx_black",
-  "description": "surrogate black narx (run_identify)",
   "type": "discrete",
   "body": {
     "hydro_sphere_pkl": "r5_m40",
-    "rho": 1025,
+    "rho": 1025.0,
     "g": 9.81
   },
   "force_terms": null,
+  "description": "surrogate black narx (run_identify)",
   "pto": {
     "stiffness": "cfd",
     "damping": "cfd"
@@ -28,7 +28,7 @@
   "identified": {
     "best_trial": 2,
     "cost": "response",
-    "cost_validation": 0.41954378635678147,
+    "cost_validation": 0.41954378635593365,
     "identified_from": "C:\\Users\\antdu953\\OneDrive - Uppsala universitet (1)\\wec_modeling_benchmark\\code\\out\\identified_case\\test_14_narx_black"
   }
 }

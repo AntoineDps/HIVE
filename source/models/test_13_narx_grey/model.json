@@ -1,10 +1,9 @@
 {
   "name": "test_13_narx_grey",
-  "description": "surrogate grey narx (run_identify)",
   "type": "physics",
   "body": {
     "hydro_sphere_pkl": "r5_m40",
-    "rho": 1025,
+    "rho": 1025.0,
     "g": 9.81
   },
   "force_terms": {
@@ -22,7 +21,7 @@
     "learned": {
       "type": "narx",
       "structure": "grey",
-      "target": "fhyd_cfd",
+      "target": "fhd_nl_eta_r",
       "inputs": [
         "eta",
         "x",
@@ -33,10 +32,11 @@
       "t_future_max": 0.5
     }
   },
+  "description": "surrogate grey narx (run_identify)",
   "identified": {
     "best_trial": 30,
     "cost": "response",
-    "cost_validation": 0.5877664970517922,
+    "cost_validation": 0.5877664970519512,
     "identified_from": "C:\\Users\\antdu953\\OneDrive - Uppsala universitet (1)\\wec_modeling_benchmark\\code\\out\\identified_case\\test_13_narx_grey"
   }
 }
