@@ -34,7 +34,7 @@ class Euler:
 
     @staticmethod
     def step(model, t, X, dt):
-        model.begin_step(t)
+        model.begin_step(t, X)
         k1 = model.derivative(t, X)
         return X + dt * k1, t + dt
 
@@ -46,7 +46,7 @@ class RK2:
 
     @staticmethod
     def step(model, t, X, dt):
-        model.begin_step(t)
+        model.begin_step(t, X)
         k1 = model.derivative(t, X)
         k2 = model.derivative(t + dt, X + dt * k1)
         return X + dt / 2 * (k1 + k2), t + dt
@@ -57,7 +57,7 @@ class RK4:
 
     @staticmethod
     def step(model, t, X, dt):
-        model.begin_step(t)
+        model.begin_step(t, X)
         k1 = model.derivative(t, X)
         k2 = model.derivative(t + dt / 2, X + dt / 2 * k1)
         k3 = model.derivative(t + dt / 2, X + dt / 2 * k2)

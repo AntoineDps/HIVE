@@ -205,7 +205,7 @@ class DDFeed:
             raise ValueError("grey surrogate: DDFeed needs body=(model_def, hydro_sphere)")
         model_def, hs = self.body
         self.physics_def = copy.deepcopy(model_def)
-        self.physics_def["force_terms"] = {**self.structure["force_terms"], "pto": None}
+        self.physics_def["force_terms"] = {**self.structure["force_terms"], "pto": None, "learned": None}
         self.m = float(hs.mass)
         self.g = float(model_def["body"].get("g", 9.81))
         rad = term_spec(self.structure["force_terms"].get("radiation"))[0]

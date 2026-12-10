@@ -1,8 +1,13 @@
 import logging
 
+import json
+from pathlib import Path
+
 import numpy as np
 from scipy.interpolate import interp1d
 
+from source.classes.Narx import Narx
+from source.classes.Regressor import Regressor
 from source.function.fe_conv import fe_conv
 from source.classes.Wave import Wave
 from source.function.sea_state_utils import wavenumber
@@ -38,6 +43,10 @@ from source.function.sea_state_utils import wavenumber
 #   drag:       viscous                                          f_visc
 #   pto:        {"stiffness": k | "cfd", "damping": b | "cfd"}   fs_pto, fd_pto
 #               ("cfd" = gains of the CFD case); absent -> no PTO
+#   learned:    grey surrogate force G (run_identify scheme surrogate):
+#               {"type": "narx", "target", "inputs", "path": "learned",
+#                "t_past_max", "t_future_max"}; learner + regressor read
+#               from <model folder>/<path> (model_dir)            f_learned
 #
 #   "cfd" in any category (pto included): {"type": "cfd", "force": <column>}
 #   prescribes a force column of the CFD case as a time series -> column
@@ -51,7 +60,8 @@ from source.function.sea_state_utils import wavenumber
 #   F_static  static force (incl. -m*g)     F_exc  excitation (fk + diffraction)
 #   F_rad     total radiation (= fr_lin)    F_drag viscous drag
 #   F_hyd     total fluid force = F_static + m*g (if static present)
-#             + F_exc + F_rad + F_drag  -> comparable to CFD fhyd_cfd
+#             + F_exc + F_rad + F_drag (+ F_learned) -> comparable to CFD fhyd_cfd
+#   F_learned learned force (only when the model has one)
 #
 # Wave components (A, w, k, phi): eta(x,t) = sum A cos(w t - k x + phi),
 # waves along +x, x = 0 at the buoy centre (wave gauge position).
@@ -81,7 +91,12 @@ FORCE_TERM_KEYS = (
     "pressure_field",
     "drag",
     "pto",
+    "learned",
 )
+
+# learners of the surrogate models: "type" of a learned term -> class
+# (predict_one, load(folder)); also the registry of the surrogate scheme
+LEARNERS = {"narx": Narx}
 
 # solver.interpolation: all keys required, each "linear" | "cubic" (input
 # interpolated at each RK sub-stage time) or null (frozen at the step start)
@@ -141,8 +156,9 @@ class ForceTerm:
     name = "force"
     role = None
 
-    def begin_step(self, t0):
-        """Called once per outer solver step. Override to cache frozen values."""
+    def begin_step(self, t0, X0=None):
+        """Called once per outer solver step with the state at its start.
+        Override to cache frozen values."""
         pass
 
     def compute(self, t, X, interpolate=None):
@@ -216,7 +232,7 @@ class RestoringNonlinear(ForceTerm):
         self.name = name
         self._frozen_eta = 0.0
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if self.eta is not None and not self.interpolate:
             self._frozen_eta = float(self.eta(t0))
 
@@ -282,7 +298,7 @@ class ExcitationLinearConv(ForceTerm):
         self.name = name
         self._frozen = 0.0
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if not self.interpolate:
             self._frozen = float(self._interp(t0))
 
@@ -398,7 +414,7 @@ class PanelPressure(ForceTerm):
         self.name = "+".join(self.output_names)
         self.output_roles = {static_name: "static", dynamic_name: "exc"}
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if self.surface == "flat" and not self.interpolate:
             self._frozen_eta = float(self._eta_interp(t0))
 
@@ -472,13 +488,84 @@ class CFDForce(ForceTerm):
         self.name = name
         self._frozen = 0.0
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         if not self.interpolate:
             self._frozen = float(self._interp(t0))
 
     def compute(self, t, X, interpolate=None):
         use_interp = self.interpolate if interpolate is None else interpolate
         return float(self._interp(t)) if use_interp else self._frozen
+
+
+class LearnedForce(ForceTerm):
+    """
+    Learned force G of a grey surrogate: G(k) = learner(phi(k)), phi(k) from
+    the Regressor layout of the training (OnlineRegressor). Evaluated once
+    per outer solver step from the state at its start (begin_step) and held
+    over the RK stages: the solver dt must be the training dt.
+    Signals: eta (record, future known), x(k), xdot(k), xddot(k-1) (central
+    difference of xdot, as the handled xddot), the target = past G (output
+    feedback). Before the start, the history holds the initial state (0 for
+    xddot and G): the first t_past_max s are a transient (time margins).
+    """
+
+    role = "learned"
+
+    def __init__(self, learner, reg, target, eta_t, eta_values, name="f_learned"):
+        self.learner, self.reg, self.target, self.name = learner, reg, target, name
+        self.dt = reg.dt
+        self.t_start = float(eta_t[0])
+        n_steps = int(np.floor((float(eta_t[-1]) - self.t_start) / self.dt + 1e-9))
+        grid = self.t_start + self.dt * np.arange(n_steps + 1)
+        exo = {"eta": np.interp(grid, eta_t, eta_values)} if "eta" in reg.signals else {}
+        initial = {s: 0.0 for s in reg.signals if s not in exo}
+        self.online = reg.online(n_steps, exo, initial)
+        self.G = np.full(n_steps + 1, np.nan)
+        self.xdot = np.full(n_steps + 1, np.nan)
+        self._held = 0.0
+
+    def _k(self, t):
+        k = (t - self.t_start) / self.dt
+        if abs(k - round(k)) > 1e-6:
+            raise ValueError(
+                f"learned force: time {t} not on the training grid (dt = {self.dt} s): "
+                "the solver dt must be the training dt"
+            )
+        return int(round(k))
+
+    def _eval(self, k, X):
+        """G at step k from the state X at t_k (computed once, then stored)."""
+        if not np.isnan(self.G[k]):
+            return self.G[k]
+        sig, P = self.reg.signals, self.online.P
+        if k == 0:  # history before the start: the initial state
+            for s, v in (("x", X[0]), ("xdot", X[1])):
+                if s in sig:
+                    self.online.hist[s][: P + 1] = v
+        self.xdot[k] = X[1]
+        values = {s: v for s, v in (("x", X[0]), ("xdot", X[1])) if s in sig}
+        self.online.push(k, values)
+        if "xddot" in sig and k >= 1:
+            if k >= 2:
+                a = (self.xdot[k] - self.xdot[k - 2]) / (2 * self.dt)
+            else:
+                a = (self.xdot[1] - self.xdot[0]) / self.dt
+            self.online.push(k - 1, {"xddot": a})
+        G = self.learner.predict_one(self.online.vector(k))
+        if self.target in sig:
+            self.online.push(k, {self.target: G})
+        self.G[k] = G
+        return G
+
+    def begin_step(self, t0, X0=None):
+        self._held = self._eval(self._k(t0), X0)
+
+    def compute(self, t, X, interpolate=None):
+        # post-processing (interpolate=True, saved samples t_k): the value of
+        # the step starting at t_k; integration: the held value
+        if interpolate:
+            return self._eval(self._k(t), X)
+        return self._held
 
 
 # %% MODEL
@@ -500,9 +587,9 @@ class Model:
         self.radiation_term = radiation_term
         self.n_radiation_states = n_radiation_states
 
-    def begin_step(self, t0):
+    def begin_step(self, t0, X0=None):
         for force in self.forces:
-            force.begin_step(t0)
+            force.begin_step(t0, X0)
 
     def derivative(self, t, X):
         F = sum(force.compute(t, X) for force in self.forces)
@@ -591,6 +678,8 @@ class Model:
             cols = [c for c, r in roles.items() if r == role]
             return np.sum([out[c] for c in cols], axis=0) if cols else np.zeros(n)
 
+        if any(r == "learned" for r in roles.values()):
+            out["F_learned"] = _sum("learned")
         has_static = any(r == "static" for r in roles.values())
         out["F_static"] = _sum("static")
         out["F_exc"] = _sum("exc")
@@ -605,6 +694,7 @@ class Model:
             + out["F_exc"]
             + out["F_rad"]
             + out["F_drag"]
+            + out.get("F_learned", 0.0)
         )
         return out
 
@@ -655,6 +745,7 @@ class Model:
         pto=None,
         interpolation=None,
         reference=None,
+        model_dir=None,
     ):
         """
         Build a Model from a model definition dict and a pre-instantiated
@@ -662,6 +753,8 @@ class Model:
         argument {"stiffness", "damping"}, used by the identification schemes
         (e.g. gains being optimised), overrides it. reference: CFD DataHandle
         of the wave case, needed by the "cfd" options (None for synthetic).
+        model_dir: folder of the model definition, needed by a learned term
+        (its learner and regressor files).
         """
         interpolation = interpolation or {}
         if set(interpolation) != set(INTERPOLATION_KEYS) or not all(
@@ -984,6 +1077,23 @@ class Model:
             raise ValueError(f"Unknown drag '{drag_type}'. Available: viscous, cfd")
         _tag(i0, "drag")
 
+        # learned force (grey surrogate)
+        i0 = len(forces)
+        learned = ft.get("learned")
+        if learned is not None:
+            if model_dir is None:
+                raise ValueError("learned force term: from_config needs model_dir (model folder)")
+            kind = learned.get("type")
+            if kind not in LEARNERS:
+                raise ValueError(f"learned: type {kind!r}, available {list(LEARNERS)}")
+            folder = Path(model_dir) / learned["path"]
+            with open(folder / "regressor.json") as f:
+                reg = Regressor.from_dict(json.load(f))
+            forces.append(
+                LearnedForce(LEARNERS[kind].load(folder), reg, learned["target"], eta_t, eta_values)
+            )
+        _tag(i0, "learned")
+
         return cls(
             m=m,
             forces=forces,
@@ -1040,6 +1150,14 @@ class Model:
             t_warmup = max(t_warmup, float(t_irf[-1]))
             # negative side: non-causal end clip
             t_causal = max(t_causal, float(abs(t_irf[0])))
+
+        # learned term: its inputs need the physics terms valid (training
+        # used the same margins), then a full regressor history (held
+        # constant before the start); eta future beyond the record is held
+        learned = ft.get("learned")
+        if learned is not None:
+            t_warmup += float(learned["t_past_max"])
+            t_causal += float(learned["t_future_max"])
 
         return float(t_warmup), float(t_causal)
 

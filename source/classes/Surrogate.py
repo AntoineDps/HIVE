@@ -7,10 +7,10 @@ import numpy as np
 import pandas as pd
 
 from source.classes.DDFeed import SPLITS
-from source.classes.Narx import Narx
 from source.classes.Optimizer import Optimizer
 from source.classes.Plotter import Plotter
 from source.classes.Regressor import Regressor
+from source.classes.Model import LEARNERS
 
 """
 # -------------------------------------------------------------------------
@@ -39,7 +39,7 @@ SELF_LOADING = True  # DDFeed.prep_surrogate loads the train / validation / test
 
 # learner registry: input "model" -> class (fit, predict, predict_one, save,
 # load, HYPERPARAMETERS)
-MODELS = {"narx": Narx}
+MODELS = LEARNERS
 
 COSTS = ("target", "response")
 TRAINING_MODES = ("one_step", "rollout")
@@ -213,6 +213,9 @@ def save(opt, result, out_dir):
         "target": p["target"],
         "inputs": p["inputs"],
         "path": "learned",
+        # time margins of the regressor history (Model.compute_time_margins)
+        "t_past_max": reg.max_past * reg.dt,
+        "t_future_max": reg.max_future * reg.dt,
     }
     if p["structure"]["type"] == "grey":
         md["force_terms"] = {

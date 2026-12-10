@@ -147,7 +147,7 @@ def _load_surrogate(raw: dict) -> IdentifyConfig:
     _check_keys(raw["data"]["validation"], {"cases", "fraction"}, "data.validation")
     st = raw["structure"]
     if st["type"] == "grey":
-        _check_keys(st["force_terms"], set(FORCE_TERM_KEYS) - {"pto"}, "structure.force_terms")
+        _check_keys(st["force_terms"], set(FORCE_TERM_KEYS) - {"pto", "learned"}, "structure.force_terms")
         _check_keys(st["solver"], SOLVER_KEYS, "structure.solver")
     elif st["type"] == "black":
         if st["force_terms"] is not None or st["solver"] is not None:

@@ -17,7 +17,8 @@
     "pto": {
       "stiffness": "cfd",
       "damping": "cfd"
-    }
+    },
+    "learned": null
   },
   "identified": {
     "c_v": 16444.120916663123,
