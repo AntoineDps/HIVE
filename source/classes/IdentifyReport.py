@@ -174,6 +174,79 @@ def _draw_hyperparameters(result, trials, names):
     return draw
 
 
+def _draw_parallel(result, trials, names):
+    """Parallel coordinates: one axis per searched hyperparameter and the
+    validation cost, one line per trial colored by its cost (dark = low),
+    best trial in black, failed trials dashed grey at the top of the cost."""
+    import matplotlib
+    from matplotlib import cm, colors as mcolors
+
+    ok = [r for r in trials if r["status"] == "ok"]
+    failed = [r for r in trials if r["status"] != "ok"]
+    costs = np.array([r["cost_validation"] for r in ok], dtype=float)
+    if costs.min() > 0 and costs.max() > costs.min():
+        norm = mcolors.LogNorm(costs.min(), costs.max())
+    else:  # one trial, or a zero cost
+        norm = mcolors.Normalize(costs.min(), costs.max() + 1e-12)
+    cmap = matplotlib.colormaps["Blues_r"]
+
+    axes = []  # per axis: (label, position function, tick (pos, text) list)
+    for n in names:
+        vals = [r["params"][n] for r in trials]
+        numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals)
+        if numeric and len(set(vals)) > 1:
+            lo, hi = min(vals), max(vals)
+            ticks = [(0.0, f"{lo:g}"), (1.0, f"{hi:g}")]
+            axes.append((_short_param(n), lambda v, lo=lo, hi=hi: (v - lo) / (hi - lo), ticks))
+        else:
+            cats = sorted(set(vals), key=lambda v: (str(type(v)), v)) if numeric else sorted({str(v) for v in vals})
+            pos = {c: (i / (len(cats) - 1) if len(cats) > 1 else 0.5) for i, c in enumerate(cats)}
+            key = (lambda v: v) if numeric else str
+            axes.append((_short_param(n), lambda v, pos=pos, key=key: pos[key(v)],
+                         [(pos[c], f"{c:g}" if numeric else str(c)) for c in cats]))
+    lc, hc = np.log10(norm.vmin), np.log10(norm.vmax)
+    span = (hc - lc) or 1.0
+    cost_pos = lambda c: (np.log10(c) - lc) / span * 0.9  # top 10 %: failed
+    axes.append((f"validation\n{_cost_name(result)}", cost_pos,
+                 [(0.0, f"{norm.vmin:.3g}"), (0.9, f"{norm.vmax:.3g}"), (1.0, "failed")]))
+    xs = np.arange(len(axes))
+
+    def ys(r):
+        y = [f(r["params"][n]) for (_, f, _), n in zip(axes[:-1], names)]
+        return y + [cost_pos(r["cost_validation"]) if r["status"] == "ok" else 1.0]
+
+    def draw(fig, rect):
+        ax = fig.add_axes([0.06, 0.16, 0.8, 0.74])
+        cax = fig.add_axes([0.9, 0.16, 0.015, 0.74])
+        for r in failed:
+            ax.plot(xs, ys(r), color="0.6", lw=0.7, ls="--", zorder=1)
+        for r in sorted(ok, key=lambda r: -r["cost_validation"]):  # best on top
+            ax.plot(xs, ys(r), color=cmap(norm(r["cost_validation"]) * 0.85), lw=1.0, zorder=2)
+        best = next(r for r in ok if r["number"] == result["best"]["number"])
+        ax.plot(xs, ys(best), color="black", lw=2.0, zorder=3, label=f"best (trial {best['number']})")
+        for x, (lbl, _, ticks) in zip(xs, axes):
+            ax.axvline(x, color="0.3", lw=0.8, zorder=0)
+            for y, t in ticks:
+                ax.text(x + 0.03, y, t, fontsize=6.5, va="center", ha="left", color="0.2")
+        ax.set_xticks(xs)
+        ax.set_xticklabels([a[0] for a in axes], fontsize=7)
+        ax.set_yticks([])
+        ax.set_xlim(-0.2, len(axes) - 0.6)
+        ax.set_ylim(-0.05, 1.05)
+        for s in ("top", "right", "left"):
+            ax.spines[s].set_visible(False)
+        ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0, 1.12), frameon=False)
+        sm = cm.ScalarMappable(norm=norm, cmap=mcolors.ListedColormap(cmap(np.linspace(0, 0.85, 256))))
+        cb = fig.colorbar(sm, cax=cax)
+        cb.set_label(f"validation {_cost_name(result)}", fontsize=7)
+        cb.minorticks_off()
+        cb.set_ticks([norm.vmin, norm.vmax])
+        cb.set_ticklabels([f"{norm.vmin:.3g}", f"{norm.vmax:.3g}"])
+        cax.tick_params(labelsize=6.5)
+
+    return draw
+
+
 def _draw_fit(result, preds):
     splits = [s for s in SPLITS if preds.get(s)]
     unit, f = ("m", 1.0) if result["structure"] == "black" else ("kN", 1e-3)  # force in kN
@@ -367,6 +440,10 @@ def _search(doc, result, grids):
     if names:
         doc.figure(_draw_hyperparameters(result, trials, names),
                    "Validation and test cost against each searched hyperparameter.", height_in=2.6)
+        doc.figure(_draw_parallel(result, trials, names),
+                   "Parallel coordinates of the search: one line per trial through its hyperparameter "
+                   "values and its validation cost (color, dark = low; log scale), best trial in black, "
+                   "failed trials dashed at the top.", height_in=3.0)
     best = sorted(ok, key=lambda r: r["cost_validation"])[:TOP_TRIALS]
     rows, hl = [], set()
     for i, r in enumerate(best):

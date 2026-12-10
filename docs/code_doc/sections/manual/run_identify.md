@@ -32,7 +32,7 @@ Option `[3]` is useful to keep previous identification results while running a n
 |---|---|---|
 | `"viscous_drag"` | identify a viscous drag coefficient given a base model to fit CFD reference data | see [Scheme: `viscous_drag`](#scheme-viscous_drag) |
 | `"pi_gain"` | find optimal PI gains (PTO stiffness and damping) per sea state that maximize the mean absorbed power | see [Scheme: `pi_gain`](#scheme-pi_gain) |
-| `"surrogate"` | identify a data-driven model (NARX), grey (learned force in Newton's law) or black (discrete map of the motion), with a hyperparameter search | see [Scheme: `surrogate`](#scheme-surrogate). Own input keys |
+| `"surrogate"` | identify a data-driven model, grey (learned force in Newton's law) or black (discrete map of the motion), with a hyperparameter search; learners: `narx` (planned: `nn`) | see [Scheme: `surrogate`](#scheme-surrogate). Own input keys |
 
 ### what it does
 
@@ -360,32 +360,26 @@ Contains the figures associated with the identification in `.png` format.
 
 ## Scheme: `surrogate`
 
-Identifies a data-driven model from CFD runs. Two axes:
+Identifies a data-driven model from CFD runs, with a hyperparameter search. Two choices define a surrogate:
 
-- **model** (the learner): `"narx"` for now (SINDy and neural networks will follow, one branch each);
-- **structure**:
-    - **grey**: Newton's law kept, a learned force \(G\) added to the chosen physics force terms, solved by the RK solver:
-      \(m\,\ddot x = \sum F_{physics}(x, \dot x, t) + G(\varphi(k)) + F_{pto}\)
-      (\(m + m_{a,\infty}\) on the left only with the physics term `added_mass`, see [Model](model.md#added_mass));
-    - **black**: a discrete map of the motion \(x(k+1) = G(\varphi(k))\), \(\dot x\) = backward difference of \(x\), solved by the `discrete` solver.
+- **structure** (how the learned part enters the equations): [`grey`](#structure-grey) or [`black`](#structure-black);
+- **model** (the learner, the algorithm that fits the learned part): [`narx`](#model-narx); planned: [`nn`](#model-nn-planned) (one branch per learner).
 
-Both are control oriented: the PTO force is always explicit (grey: PTO term; black: PTO force from the gains, fed back as an input).
-
-Grey target: \(G\) learns the `target` column of the handled data **as is**; `force_terms` only says which physics forces are in the solver. The two must be consistent: the target is the part of the fluid force the physics terms do not give (gravity is in the `restoring` term). Reference choice (tests 13, 16): `restoring: "nonlinear_eta"` (nonlinear hydrostatic force of the full submerged volume under the measured free surface, gravity included) as the only physics term and the target `fhd_nl_eta_r` \(= f_{hyd,cfd} - \rho g V_{sub}(x, \eta)\): the learned part is the whole hydrodynamic force (radiation incl. added mass, excitation, viscous effects).
+Both structures are control oriented: the PTO force is always explicit (grey: PTO term; black: PTO force from the gains, fed back as an input). Every learner works with both structures: the structure, the data, the regressor, the search and the outputs are common; only `hyperparameter.specific` and the `learned/` files depend on the learner.
 
 ### workflow
 
-1. `DDFeed` loads the train, validation and test cases and builds the target of each sample:
-    - grey: \(G\) = the `target` column, as is. Samples inside the time margins of the physics terms are left out;
+1. `DDFeed` loads the train, validation and test cases and builds the learned output of each sample:
+    - grey: the `target` column, as is. Samples inside the time margins of the physics terms are left out;
     - black: \(x(k+1)\).
 2. `Regressor` builds the regressor vector \(\varphi(k)\) from the windows `t_past` / `t_future` (lag spacing = data `dt`). Training and simulation use the same layout (offline matrix, online buffer).
-3. `Optimizer.search` runs the trials (`none`, `grid` or `bayesian` with Optuna). Each trial fits the learner on the training samples (one-step least squares) and computes its cost on train, validation and test; the validation cost selects the best trial. A failed trial (too large model, diverged simulation) is recorded and skipped.
-4. The best model is simulated on every case (`Optimizer.simulate`) and scored with the HIVE metrics (`Metric.compute_all`) on the test waves and on train + validation.
-5. `model.json` + `learned/` are written, ready to copy to `source/models/<name>/` and use in [run_validate](run_validate.md).
+3. `Optimizer.search` runs the trials (`none`, `grid` or `bayesian`). Each trial fits the learner on the training samples (one-step) and computes its cost on train, validation and test; the validation cost selects the best trial. A failed trial (too large model, diverged simulation) is recorded and skipped.
+4. The best model is simulated on every case (`Optimizer.simulate`, stopped if it diverges) and scored with the HIVE metrics (`Metric.compute_all`) on the test waves and on train + validation.
+5. `model.json` + `learned/` are written, ready to copy to `source/models/<name>/` and use in [run_validate](run_validate.md); the [report](#report) is built.
 
 ### input JSON config
 
-Same layout for every learner; only `hyperparameter.specific` depends on the model.
+Same layout for every structure and learner; only `hyperparameter.specific` depends on the learner.
 
 ```json
 {
@@ -426,23 +420,50 @@ Every key is required (`null` = none); a missing or unknown key stops the run.
 | Field | Type | Options / values | Description |
 |---|---|---|---|
 | `scheme` | `string` | `"surrogate"` | Identification scheme |
-| `model` | `string` | `"narx"` | Learner |
-| `structure` | `dict` | see below | Grey or black structure |
-| `data` | `dict` | see below | Train, validation and test cases |
-| `target` | `string` | grey: a force column of the handled data, learned as is (e.g. `fhd_nl_eta_r` = `fhyd_cfd` − `fb_nl_eta`, see [run_handle_data](run_handle_data.md)) · black: `"x"` | What the model must reproduce |
+| `model` | `string` | `"narx"` | Learner, see [Model: `narx`](#model-narx) |
+| `structure` | `dict` | see [`structure`](#structure) | Grey or black structure |
+| `data` | `dict` | see [`data`](#data) | Train, validation and test cases |
+| `target` | `string` | grey: a force column of the handled data · black: `"x"` | What the model must reproduce |
 | `inputs` | `list` | grey: `eta`, `x`, `xdot`, `xddot` · black: `eta`, `x`, `xdot`, `fpto` | Signals of the regressor |
-| `hyperparameter` | `dict` | see below | Search and hyperparameters |
-| `training` | `dict` | `{"mode": "one_step", "horizon": null}` | `"one_step"`: least squares on the one-step prediction. `"rollout"` (multi-step cost over `horizon` s): not implemented yet |
-| `tracking` | `dict` | `{"mlflow": bool, "experiment": string \| null}` | MLflow view of the run (see below) |
+| `hyperparameter` | `dict` | see [`hyperparameter`](#hyperparameter) | Search and hyperparameters |
+| `training` | `dict` | `{"mode": "one_step", "horizon": null}` | `"one_step"`: fit on the one-step prediction. `"rollout"` (multi-step cost over `horizon` s): not implemented yet |
+| `tracking` | `dict` | `{"mlflow": bool, "experiment": string \| null}` | MLflow view of the run, see [MLflow tracking](#mlflow-tracking) |
 
 #### `structure`
 
 | Field | Description |
 |---|---|
-| `type` | `"grey"` or `"black"` |
+| `type` | `"grey"` or `"black"`, see below |
 | `body` | name of the `HydroSphere` pickle (`source/models/bem/<name>/<name>.pkl`, e.g. `"r5_m40"`): body geometry and mass (restoring, divergence check), and the BEM data used by the physics terms that need it (`added_mass`, `radiation`, `fk`, `diffraction`). `rho` and `g` are the pickle's |
-| `force_terms` | grey: the physics force terms of the solver only, as in a [model](model.md) (keys among `restoring`, `radiation`, `added_mass`, `fk`, `diffraction`, `pressure_field`, `drag`; a missing key = not included; `{}` = no physics term, then the target must also hold gravity). PTO = gains of each case. black: `null` |
+| `force_terms` | grey: the physics force terms of the solver, see below. black: `null` |
 | `solver` | grey: [solver](solver.md) settings, `dt` must be the data `dt`. black: `null` |
+
+##### structure: `grey`
+
+Newton's law kept, a learned force \(G\) added to the physics force terms, solved by the RK solver:
+
+\[
+m\,\ddot x = \sum F_{physics}(x, \dot x, \eta) + G(\varphi(k)) + F_{pto}
+\]
+
+(\(m + m_{a,\infty}\) on the left only with the physics term `added_mass`, see [Model](model.md#added_mass)). \(G\) is evaluated once per time step and held over the solver stages.
+
+- `force_terms`: the physics terms of the solver only, as in a [model](model.md): keys among `restoring`, `radiation`, `added_mass`, `fk`, `diffraction`, `pressure_field`, `drag`; a missing key = not included; `{}` = no physics term (then the target must also hold gravity, which is in `restoring`).
+- `target`: \(G\) learns this column of the handled data **as is**. The physics terms only define the solver: the target must be the part of the fluid force they do not give. Reference choice (tests 13, 16): `restoring: "nonlinear_eta"` (nonlinear hydrostatic force of the full submerged volume under the measured free surface, gravity included) and the target `fhd_nl_eta_r` \(= f_{hyd,cfd} - \rho g V_{sub}(x, \eta)\) (see [run_handle_data](run_handle_data.md)): \(G\) is the whole hydrodynamic force (radiation incl. added mass, excitation, viscous effects).
+- `inputs`: `eta`, `x`, `xdot`, `xddot` (the handled `xddot`; in simulation the central difference of the previous steps). The past values of the target can be fed back (output feedback, `t_past` of the target): true values in training, the model's own outputs in simulation.
+- Written `model.json`: type `physics`, the force terms, PTO `"cfd"` and the force term `"learned": {"type", "structure", "target", "inputs", "path": "learned", "t_past_max", "t_future_max"}`.
+
+##### structure: `black`
+
+A discrete map of the motion, solved by the `discrete` solver at the data `dt`:
+
+\[
+x(k+1) = G(\varphi(k)), \qquad \dot x(k) = \frac{x(k) - x(k-1)}{\Delta t}, \qquad F_{pto}(k) = -K x(k) - B \dot x(k)
+\]
+
+- `force_terms` and `solver`: `null`; `target`: `"x"`.
+- `inputs`: `eta`, `x`, `xdot`, `fpto`. `fpto` is computed from the gains of the case and the backward-difference velocity, in training as in simulation (the first velocity is the CFD one, the initial state of a simulation), so that the PTO effect is identifiable from cases with different gains.
+- Written `model.json`: type `discrete`, `"force_terms": null`, `"pto": {"stiffness": "cfd", "damping": "cfd"}` and `"learned"`.
 
 #### `data`
 
@@ -455,22 +476,52 @@ Entries are handled folders under `data/handled/` (every wave of the folder) or 
 
 | Field | Description |
 |---|---|
-| `search` | `"none"`: every hyperparameter one value, one trial · `"grid"`: every combination of the lists · `"bayesian"`: Optuna TPE (seed 0), `n_trials` trials. Every hyperparameter (`t_past.<signal>`, `t_future.eta`, `normalization`, `specific.<name>`) takes a value (fixed), a list (categorical choice, the only form for `"grid"`) or, with `"bayesian"` only, a range `{"low", "high", "step", "log"}`: integer when `low`, `high` (and `step`) are integers, float otherwise; uniform prior, `"step"` = grid of the range, `"log": true` = uniform in log (needs `low` > 0, no `step`). A window range is always float seconds on the data grid (`step` = `dt` by default, a multiple of `dt`, no log). Checked before the search |
+| `search` | `"none"`: every hyperparameter one value, one trial · `"grid"`: every combination of the lists · `"bayesian"`: Optuna, `n_trials` trials, see [search: `bayesian`](#search-bayesian) |
 | `n_trials` | number of trials of `"bayesian"` (`null` otherwise) |
-| `cost` | validation cost that selects: `"target"` = one-step NRMSE of the target · `"response"` = NRMSE of the simulated \(x\) against the CFD (a diverged simulation fails the trial) |
+| `cost` | validation cost that selects: `"target"` = one-step NRMSE of the learned output · `"response"` = NRMSE of the simulated \(x\) against the CFD (a diverged simulation fails the trial) |
 | `t_past` | `{signal: seconds}` past window of every input, plus (grey) the target for output feedback (0 = no feedback). Multiples of the data `dt` |
 | `t_future` | `{"eta": seconds}` future window (exogenous wave only) |
-| `normalization` | `"none"`, `"zscore"`, `"minmax"`, `"maxabs"`: one normaliser per signal (all its lags share it), fitted on the training data only; the output uses the normaliser of its signal and predictions are mapped back to physical units. A full polynomial with a constant is unchanged by these maps: the choice only changes the conditioning of the least squares (`none` can fail at degree 3 with forces of order \(10^5\) N) |
-| `specific` | hyperparameters of the learner. NARX: `degree` 1–3 |
+| `normalization` | `"none"`, `"zscore"`, `"minmax"`, `"maxabs"`: one normaliser per signal (all its lags share it), fitted on the training data only; the output uses the normaliser of its signal and predictions are mapped back to physical units |
+| `specific` | hyperparameters of the learner, see the learner's section |
 
-Every hyperparameter can be a single value or a list (grid / categorical).
+Each hyperparameter (`t_past.<signal>`, `t_future.eta`, `normalization`, `specific.<name>`) takes one of three forms:
+
+| Form | Meaning | Searches |
+|---|---|---|
+| value, e.g. `0.1` | fixed | all |
+| list, e.g. `[1, 2]`, `["zscore", "minmax"]` | categorical choice (no order) | `grid` (every combination), `bayesian` |
+| range `{"low", "high", "step", "log"}` | numeric range: integer when `low`, `high` (and `step`) are integers, float otherwise; `"step"`: grid of the range; `"log": true`: log scale (needs `low` > 0, no `step`) | `bayesian` only |
+
+A window range is always float seconds on the data grid (`step` = `dt` by default, a multiple of `dt`, no log scale). The rules are checked before the first trial.
 
 !!! note "One-step cost and simulation"
-    A one-step fit with output feedback (past target values, true values in training) can reach a very low one-step cost and still diverge when simulated with its own outputs. Use `cost: "response"` to select on the simulated motion; the best model is simulated anyway, and its response cost and HIVE metrics are in `result.json`.
+    A one-step fit with output feedback (past target values, true values in training) can reach a very low one-step cost and still diverge when simulated with its own outputs (test 16). Use `cost: "response"` to select on the simulated motion; the best model is simulated anyway, and its response cost and HIVE metrics are in `result.json`.
 
-### NARX
+##### search: `bayesian`
 
-Kolmogorov–Gabor polynomial of the regressor vector, full expansion up to `degree` (constant included, no term selection), fitted by linear least squares (`numpy.linalg.lstsq`, SVD). `degree: 1` is an ARX model. Report notation: `t_past` of the output = \(n_a\), of an input = \(n_b\), `t_future` = input advance. The number of terms is \(\binom{n+d}{d}\) for \(n\) regressor entries: a trial whose regression matrix exceeds 2 GiB fails with a clear error. The rank and condition number of every fit are in `trials.csv`.
+Optuna with the TPE sampler (Tree-structured Parzen Estimator), seed 0 (reproducible). Each hyperparameter has a prior: uniform over a list (categorical) or over a range (uniform in log with `"log": true`, on the grid with `"step"`). The first 10 trials are drawn at random from the priors. After that, TPE sorts the finished trials by cost and splits them into the best 10 % (at most 25 trials, "good") and the rest ("bad"); it fits one density per group, \(\ell(h)\) on the good and \(g(h)\) on the bad hyperparameter values (a Parzen estimator: a sum of small Gaussian kernels centred on the observed values, a weighted frequency for a categorical), draws 24 candidates from \(\ell\) and picks the one with the largest ratio \(\ell(h)/g(h)\): a value that often gave good costs and rarely bad ones. The hyperparameters are modelled independently. A failed trial returns cost \(+\infty\) and counts as bad. Fewer than about 10 trials is therefore a random search.
+
+#### `training` and `tracking`
+
+`training.mode`: `"one_step"` only (each sample predicted from true past values). `"rollout"` (cost on a simulated horizon) is planned. `tracking`: see [MLflow tracking](#mlflow-tracking).
+
+### Model: `narx`
+
+Kolmogorov–Gabor polynomial of the regressor vector, full expansion up to `degree` (constant included, no term selection), fitted by linear least squares (`numpy.linalg.lstsq`, SVD, accurate when lags are nearly collinear). `degree: 1` is an ARX model. Notation of the report: `t_past` of the output = \(n_a\), of an input = \(n_b\), `t_future` = input advance.
+
+| `specific` key | Values | Description |
+|---|---|---|
+| `degree` | 1, 2, 3 | polynomial degree; \(\binom{n+d}{d}\) terms for \(n\) regressor entries |
+
+- Size guard: a trial whose regression matrix exceeds 2 GiB fails with a clear error. The rank and condition number of every fit are in `trials.csv`.
+- Normalisation: a full polynomial with a constant is unchanged by the per-signal affine maps, so `normalization` only changes the conditioning of the least squares, not the fitted model (`none` can fail at degree 3 with forces of order \(10^5\) N). Keep it fixed (`"zscore"`) rather than searched.
+- Deterministic: one fit per hyperparameter set.
+- `learned/narx.json`: degree, normalisers (per signal and output), coefficients \(\theta\) (on the normalised regressor and output), term names, fit info; `learned/regressor.json`: the window layout.
+- Stability: the learned force is explicit (held over the step). Long collinear windows can give large cancelling coefficients that act as a strong negative damping: the simulation then diverges (unstable when \(c\,\Delta t/(m + m_a) > 2\)). The cost `"response"` rejects such models.
+
+### Model: `nn` (planned)
+
+Neural networks on the same regressor and structures (branch `claude_nn`): MLP, temporal convolution network, residual network, with a learning rate scheduler and repeated trainings per hyperparameter set. Not implemented yet, see the [roadmap](../roadmap.md).
 
 ### Output
 
@@ -478,7 +529,7 @@ Kolmogorov–Gabor polynomial of the regressor vector, full expansion up to `deg
 out/identified_case/<name>/
 ├── <name>.json, run.log
 ├── model.json                ← best model (grey: physics + learned term; black: type discrete)
-├── learned/                  ← narx.json (coefficients, scaling, term names), regressor.json
+├── learned/                  ← learner files (narx.json), regressor.json
 └── identification/
     ├── result.json           ← search, best trial, costs, simulated response cost, HIVE metrics
     ├── data/
@@ -491,22 +542,24 @@ out/identified_case/<name>/
     └── report/               ← report.tex and figures/ (vector PDF)
 ```
 
-**Report** (surrogate scheme only, `source/classes/IdentifyReport.py`): a LaTeX document built like the [run_metric report](metric.md) (same layout and requirements: `pdflatex` on the PATH; without it only `report/report.tex` and the figures are written). A failed report is logged and never fails the identification. Sections:
+To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. The time margins of the model add the regressor history (`t_past_max`, held constant before the start) and the wave future (`t_future_max`).
+
+#### report
+
+`source/classes/IdentifyReport.py`: a LaTeX document built like the [run_metric report](metric.md) (same layout and requirements: `pdflatex` on the PATH; without it only `report/report.tex` and the figures are written). A failed report is logged and never fails the identification. Sections:
 
 - **Cover**: case, model, structure, target, inputs, search, selection cost, date, git commit, contents.
 - **1 Setup**: the structure equation (grey or black), the regressor, the structure table (body, physics force terms, solver, training mode, time margins), the cases per split (duration, regression samples) and the search space.
-- **2 Summary**: best trial and its hyperparameters; one-step and simulated x NRMSE per split; size of the least-squares problem (features, terms, samples, rank, condition number); HIVE metrics of the simulated response (mean ± std over the test cases and over train + validation), with the number of diverged cases.
-- **3 Hyperparameter search**: cost of every trial per split and validation vs test; cost against each searched hyperparameter; the 10 best trials; the failed trials grouped by reason.
+- **2 Summary**: best trial and its hyperparameters; one-step and simulated x NRMSE per split; size of the fit (features, terms, samples, rank, condition number); HIVE metrics of the simulated response (mean ± std over the test cases and over train + validation), with the number of diverged cases.
+- **3 Hyperparameter search**: cost of every trial per split and validation vs test; cost against each searched hyperparameter; parallel coordinates (one line per trial through its hyperparameter values and validation cost, colored by the cost, best trial in black, failed trials dashed); the 10 best trials; the failed trials grouped by reason.
 - **4 One-step fit**: target and one-step prediction per split (60 s window and scatter of all cases), one-step NRMSE per case.
 - **5 Simulated response**: simulated x of the best model against the CFD per case (60 s after the warm-up, divergence time when it diverged), main HIVE metrics per case.
-- **6 Learned model**: the largest terms of the learner (coefficients on the normalised regressor, share of the sum of their magnitudes).
+- **6 Learned model**: learner specific. NARX: the largest terms (coefficients on the normalised regressor and output, share of the sum of their magnitudes).
 - **Appendix A**: every trial (one-step and response costs per split, condition number). **Appendix B**: the identify config and `model.json`, verbatim.
-
-To use the model, copy `model.json` and `learned/` to `source/models/<name>/`. A grey model has the force term `"learned": {"type": "narx", "target", "inputs", "path": "learned", "t_past_max", "t_future_max", ...}`; a black model has `"type": "discrete"`, `"force_terms": null`, `"pto"` and `"learned"`. The time margins add the regressor history (`t_past_max`, held constant before the start) and the wave future (`t_future_max`).
 
 ### MLflow tracking
 
-With `"tracking": {"mlflow": true}` the run is also logged to MLflow (`out/` stays the reference): one parent run per identification (search settings, best hyperparameters and costs, HIVE metric means, plots, `result.json`, `model.json`, `report.pdf`, tag `out_dir`) and one nested run per trial (hyperparameters, costs, fit info, status). Store: `MLFLOW_DIR` of `source/config.py` (SQLite `mlflow.db` + `artifacts/`), overridden by the environment variable `HIVE_MLFLOW_DIR`. Experiment: `tracking.experiment` (default `"surrogate"`). To browse:
+With `"tracking": {"mlflow": true}` the run is also logged to MLflow (`out/` stays the reference): one parent run per identification (search settings, best hyperparameters and costs, HIVE metric means, plots, `result.json`, `model.json`, `report.pdf`, tag `out_dir`) and one nested run per trial (hyperparameters, costs, fit info, status). Store: `MLFLOW_DIR` of `source/config.py` (SQLite `mlflow.db` + `artifacts/`), overridden by the environment variable `HIVE_MLFLOW_DIR`. Experiment: `tracking.experiment` (default `"surrogate"`; the tests use `"hive_tests"`). To browse, start the server and open http://127.0.0.1:5000:
 
 ```bash
 mlflow ui --backend-store-uri sqlite:///C:/Users/<user>/PhD/research/projects/mlflow_data/wec_modeling_benchmark/mlflow.db
