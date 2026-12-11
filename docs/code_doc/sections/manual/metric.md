@@ -102,7 +102,7 @@ One report per `run_metric` run, built from the same results as the CSVs (`sourc
 - **8 Peak errors**: statistics of the per-peak errors within each sea state, absolute and relative.
 - **Appendix A**: the table of all scalar metrics per sea state, with the reference column (power and force statistics).
 - **Appendix B**: every metric, grouped as in the table above, with the aggregated files and the other outputs.
-- **Appendix C**: the inputs, verbatim: metric config, validation config and each model definition (`model.json`), as copied in the validated case folder.
+- **Appendix C**: the inputs, verbatim: metric config, validation config and each model definition (`model.json`), as copied in the validated case folder (lines longer than 95 characters are wrapped).
 
 Relative errors (`*rel_error*`) are shown in % in the report; the CSVs keep fractions. The contents list the sections only.
 Sections follow on without page breaks (only the title page stands alone). Tables up to 25 rows are floats; longer ones continue over pages.

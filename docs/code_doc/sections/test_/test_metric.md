@@ -123,7 +123,7 @@ Run with `python -m script.run_metric --case test_<n>_metric.json`. Each run wri
 
 ## test 15: surrogate models against the linear model
 
-Metrics and report of [validate test 15](test_validate.md#test-15-surrogate-models-against-the-linear-model) (linear model and surrogates, six CFD waves). Takes about 1.5 min.
+Metrics and report of [validate test 15](test_validate.md#test-15-surrogate-models-against-the-linear-model) (linear model, NARX grey and black, NN grey; six CFD waves). Takes about 1.5 min.
 
 Expected: one warning `diverged at t = 63.00 s, no metric` (black surrogate, Hs 2.88 Te 8.48); the report builds with no plot error, names the diverged run in the Summary and in the appendix table of that sea state, and its means for the black surrogate are over the five other waves.
 

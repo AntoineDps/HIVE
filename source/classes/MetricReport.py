@@ -853,7 +853,20 @@ def _run_tag(models: list, m: str) -> str:
 
 def _run_header(models: list, m: str) -> str:
     """Table header of a model run: run number, model name (solver in Table 1)."""
-    return f"run {models.index(m) + 1}\n{m.split(' | ')[0]}"
+    return f"run {models.index(m) + 1}\n" + _split_name(m.split(" | ")[0])
+
+
+def _split_name(name: str, width: int = 12) -> str:
+    """Long model name over several header lines, cut after underscores."""
+    lines, cur = [], ""
+    for part in name.split("_"):
+        piece = part if not cur else "_" + part
+        if cur and len(cur) + len(piece) > width:
+            lines.append(cur + "_")
+            cur = part
+        else:
+            cur += piece
+    return "\n".join(lines + [cur])
 
 
 def _models_of(metric_results):
@@ -943,7 +956,7 @@ def _summary(doc, metric_results, models):
                 "Diverged simulations (stopped by run_validate, no metric; the means are over "
                 "the other sea states): " + "; ".join(
                     f"run {_run_tag(models, m)} on {_short_case(g)} at t = {t:.1f} s"
-                    for m, g, t in diverged) + ".") + "}", raw=True)
+                    for m, g, t in diverged) + ".").replace(r"\_", r"\_\allowbreak{}") + "}", raw=True)
     failed = [m for m in models if not np.isfinite(stats[m]["nrmse_true_x"][0])]
     if failed:
         doc.paragraph(
@@ -1266,8 +1279,14 @@ def _inputs(doc, info):
         doc.add(r"\paragraph{" + _tex(title) + "}")
         doc.add(r"{\footnotesize")
         doc.add(r"\begin{verbatim}")
-        doc.add(txt.rstrip())
+        doc.add("\n".join(_wrap(line) for line in txt.rstrip().splitlines()))
         doc.add(r"\end{verbatim}}")
+
+
+def _wrap(line: str, width: int = 95) -> str:
+    """Verbatim line cut at width characters (continuation indented)."""
+    parts = [line[:width]] + ["    " + line[i:i + width - 4] for i in range(width, len(line), width - 4)]
+    return "\n".join(parts)
 
 
 def _build(doc, metric_results, groups, info):

@@ -1,0 +1,94 @@
+{
+  "scheme": "surrogate",
+  "model": "nn",
+  "structure": {
+    "type": "black",
+    "body": "r5_m40",
+    "force_terms": null,
+    "solver": null
+  },
+  "data": {
+    "train": [
+      "all_cases/Hs2p0_Te6p5_d120000_k-430000",
+      "all_cases/Hs3p0_Te5p0_d130000_k-270000"
+    ],
+    "validation": {
+      "cases": [
+        "all_cases/Hs3p0_Te6p5_d140000_k-400000"
+      ],
+      "fraction": null
+    },
+    "test": [
+      "all_cases/Hs2p0_Te8p0_d140000_k-480000"
+    ]
+  },
+  "target": "x",
+  "inputs": [
+    "eta",
+    "x",
+    "fpto"
+  ],
+  "hyperparameter": {
+    "search": "bayesian",
+    "n_trials": 6,
+    "cost": "target",
+    "t_past": {
+      "eta": 0.2,
+      "x": 0.3,
+      "fpto": 0.1
+    },
+    "t_future": {
+      "eta": 0.4
+    },
+    "normalization": "zscore",
+    "specific": {
+      "network": [
+        "mlp",
+        "resnet"
+      ],
+      "n_layers": {
+        "low": 1,
+        "high": 3
+      },
+      "n_units": [
+        16,
+        32,
+        64
+      ],
+      "kernel_size": 3,
+      "dilation_base": 2,
+      "activation": [
+        "tanh",
+        "gelu",
+        "mish"
+      ],
+      "dropout": 0.0,
+      "optimizer": "adamw",
+      "learning_rate": {
+        "low": 0.0003,
+        "high": 0.01,
+        "log": true
+      },
+      "weight_decay": 0.0001,
+      "batch_size": 256,
+      "max_epochs": 60,
+      "patience": 15,
+      "grad_clip": 1.0,
+      "scheduler": "cosine",
+      "scheduler_gamma": null,
+      "scheduler_step": null,
+      "min_lr": 1e-05,
+      "loss": "mse",
+      "n_run": 2,
+      "seed": 0
+    }
+  },
+  "training": {
+    "mode": "one_step",
+    "horizon": null
+  },
+  "tracking": {
+    "mlflow": true,
+    "experiment": "hive_tests"
+  }
+}

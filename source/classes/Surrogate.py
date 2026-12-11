@@ -2,6 +2,7 @@ import copy
 import json
 import logging
 import tempfile
+import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -219,7 +220,8 @@ def _fit(feed, cls, params):
         **params["specific"],
     )
     model.check_size(len(d["y"]), reg.n_features, **params["specific"])
-    model.fit(d["Phi"], d["y"])
+    dv = feed.regression_data(reg, "validation")  # NN: early stopping
+    model.fit(d["Phi"], d["y"], val=(dv["Phi"], dv["y"]))
     return reg, model
 
 
@@ -273,7 +275,7 @@ class Tracking:
         with mlflow.start_run(run_name=f"trial_{rec['number']}", nested=True):
             mlflow.log_params(rec["params"])
             keys = [k for k in rec if k.startswith(("cost", "onestep_", "response_"))]
-            keys += ["n_features", "n_terms", "rank", "cond", "time"]
+            keys += ["n_features", "n_terms", "rank", "cond", "fit_time", "time"]
             mlflow.log_metrics(self._finite({k: rec.get(k) for k in keys}))
             mlflow.set_tags({"status": rec["status"], "error": rec.get("error") or ""})
 
@@ -287,6 +289,7 @@ class Tracking:
         for g, met in result["metrics"].items():
             m.update({f"{g}.{k}": v for k, v in met["mean"].items()})
         m["n_failed"] = result["n_failed"]
+        m.update({f"timing.{k}": v for k, v in result["timing"].items()})
         self.mlflow.log_metrics(self._finite(m))
 
     def finish(self, out_dir):
@@ -324,24 +327,40 @@ def run(opt, feed, config):
 
     Optimizer.check_space(space, hp["search"])
 
+    kind = "response" if hp["cost"] == "response" else "onestep"
+    kept = {"cost": np.inf}  # fitted model of the best trial so far (no refit)
+
     def objective(params):
         reg, model = _fit(feed, cls, params)
+        n_run = getattr(model, "n_runs", 1)  # NN: n_run trainings of one set
+        data = {s: feed.regression_data(reg, s) for s in SPLITS}
+        runs = []
+        for r in range(n_run):
+            if n_run > 1:
+                model.select(r)
+            c = {f"onestep_{s}": nrmse(data[s]["y"], model.predict(data[s]["Phi"])) for s in SPLITS}
+            if hp["cost"] == "response":
+                sims, md = simulate_cases(opt, feed, p, model, reg, label="trial")
+                tw, tc = Model.compute_time_margins(md, opt.hydro_sphere)
+                c.update({f"response_{s}": response_cost(feed, sims, s, tw, tc) for s in SPLITS})
+            runs.append(c)
         out = {"n_features": reg.n_features, **model.info}
-        for split in SPLITS:
-            d = feed.regression_data(reg, split)
-            out[f"onestep_{split}"] = nrmse(d["y"], model.predict(d["Phi"]))
-        if hp["cost"] == "response":
-            sims, md = simulate_cases(opt, feed, p, model, reg, label="trial")
-            tw, tc = Model.compute_time_margins(md, opt.hydro_sphere)
-            for split in SPLITS:
-                out[f"response_{split}"] = response_cost(feed, sims, split, tw, tc)
-        kind = "response" if hp["cost"] == "response" else "onestep"
+        # cost of the set = mean over the runs (one diverged run: inf, failed)
+        for key in runs[0]:
+            out[key] = float(np.mean([c[key] for c in runs]))
         for split in SPLITS:
             out[f"cost_{split}"] = out[f"{kind}_{split}"]
         out["cost"] = out["cost_validation"]
+        if n_run > 1:
+            v = [c[f"{kind}_validation"] for c in runs]
+            out.update(cost_validation_std=float(np.std(v)), cost_validation_min=float(np.min(v)),
+                       best_run=int(np.argmin(v)))
+        if np.isfinite(out["cost"]) and out["cost"] < kept["cost"]:
+            kept.update(cost=out["cost"], reg=reg, model=model, best_run=out.get("best_run", 0))
         return out
 
     tracking = Tracking(p)
+    t_search = time.perf_counter()
     try:
         records, best = Optimizer.search(
             space, hp["search"], objective, n_trials=hp["n_trials"], on_trial=tracking.trial
@@ -350,10 +369,13 @@ def run(opt, feed, config):
         if tracking.on:
             tracking.mlflow.end_run(status="FAILED")
         raise
+    t_search = time.perf_counter() - t_search
 
-    # best model: refit (deterministic) and one-step predictions per segment
-    params = Optimizer.unflatten(best["params"])
-    reg, model = _fit(feed, cls, params)
+    # best model: the fitted model of the best trial (NN: its best run, by
+    # validation cost) and its one-step predictions per segment
+    reg, model = kept["reg"], kept["model"]
+    if getattr(model, "n_runs", 1) > 1:
+        model.keep(kept["best_run"])
     predictions = {}
     for split in SPLITS:
         d = feed.regression_data(reg, split)
@@ -405,6 +427,14 @@ def run(opt, feed, config):
         "best": {k: v for k, v in best.items() if k != "error"},
         "best_response": response,
         "metrics": metrics,
+        # training time: fit only (learner); trial time: fit + costs
+        # (simulations with cost response); search: every trial
+        "timing": {
+            "fit_time_best": float(best.get("fit_time", np.nan)),
+            "fit_time_total": float(sum(r.get("fit_time", 0.0) for r in records)),
+            "trial_time_mean": float(np.mean([r["time"] for r in records])),
+            "search_time": t_search,
+        },
         "regressor": reg.to_dict(),
         "feature_names": reg.feature_names,
         "segments": {s: [seg["label"] for seg in feed.segments[s]] for s in SPLITS},
@@ -466,6 +496,9 @@ def log_result(result):
     )
     log.info("  best params: %s", b["params"])
     log.info("  best model simulated x NRMSE: %s", result["best_response"])
+    tm = result["timing"]
+    log.info("  time: training of the best model %.3g s, training of all trials %.3g s, search %.3g s",
+             tm["fit_time_best"], tm["fit_time_total"], tm["search_time"])
     for g, m in result["metrics"].items():
         if m["mean"]:
             log.info("  HIVE metrics %s (mean of %d case(s)): nrmse_true_x %.4g, rel_error_mean_Pabs %.4g",
@@ -484,7 +517,9 @@ def save_data(result, simruns_by_method, grids_by_method, feed, data_dir):
             "cost", "cost_train", "cost_validation", "cost_test",
             "onestep_train", "onestep_validation", "onestep_test",
             "response_train", "response_validation", "response_test",
-            "n_features", "n_terms", "n_samples", "rank", "cond", "time", "error")})
+            "cost_validation_std", "cost_validation_min", "best_run",
+            "n_features", "n_terms", "n_params", "n_samples", "rank", "cond",
+            "epochs", "best_epoch_mean", "device", "fit_time", "time", "error")})
         rows.append(row)
     pd.DataFrame(rows).to_csv(data_dir / "trials.csv", index=False)
     for split, preds in grids_by_method["predictions"].items():

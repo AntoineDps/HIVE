@@ -11,7 +11,8 @@ The available identify model tests are listed and summarized in the table below:
 | test 13 | grey NARX surrogate (learned force on the nonlinear hydrostatic model), grid search, response cost | test_0_handle_case (validation: last 20 %), test: all_cases 8 s | — | r5_m40.pkl |
 | test 14 | black NARX surrogate (discrete map), grid search, response cost | all_cases: 2 train, 1 validation, 1 test wave | — | r5_m40.pkl |
 | test 16 | grey NARX surrogate, Bayesian search (Optuna, 6 trials), target cost, MLflow on: code check of the search and tracking | as test 13 | — | r5_m40.pkl |
-| test 17 | grey NARX surrogate with radiation state space and added mass in the solver, small grid, response cost | as test 13 | — | r5_m40.pkl |
+| test 18 | grey NN surrogate, grid over mlp / resnet / tcn, 3 runs each, response cost, MLflow on | as test 13 | — | r5_m40.pkl |
+| test 19 | black NN surrogate, Bayesian search (6 trials) over network, depth, width, activation, learning rate, target cost, MLflow on | as test 14 | — | r5_m40.pkl |
 
 Run with `python -m script.run_identify --case <test>.json`. Outputs land in `out/identified_case/<test>/`. The identified models of tests 9, 10a and 10b are validated in [test 11](test_validate.md#test-11-identified-viscous-drag), after copying each `model.json` to `source/models/<test>/model.json`.
 
@@ -332,8 +333,53 @@ Small code check of the Bayesian search (Optuna TPE, seed 0) and of the MLflow t
 
 Expected (12/2026): 6 trials, none failed, values on the 0.05 s grid; best = trial 5 (ARX with output feedback), validation one-step NRMSE ≈ 0.003; its simulated x NRMSE ≈ 0.9 / 1.0 / 0.8 (train / validation / test): selecting on the one-step cost does not give a good simulation (see the note in [run_identify](../manual/run_identify.md)). The run writes `identification/report.pdf`.
 
-## test 17: grey surrogate with radiation and added mass
+## test 18: grey NN surrogate, three networks
 
-Code check of the grey path with radiation states in the solver: `force_terms` `{"restoring": "nonlinear_eta", "radiation": "state_space", "added_mass": "bem_inf"}`, so the solver is \((m + m_{a,\infty})\ddot x = F_{hs}(x, \eta) + F_{rad,mem} + G + F_{pto}\), and the consistent target `fhd_nl_eta` \(= f_{hyd,cfd} - f_{b,nl,\eta} - f_{r,lin}\) (radiation, added mass included, removed). Data as test 13; ARX, grid of 8 trials (wave past 0.2 / 0.5 s, velocity past 0 / 0.1 s, wave future 0 / 0.5 s), cost `"response"`. About 20 s. Output: `out/identified_case/test_17_narx_grey_radiation/`.
+Code check of the `nn` learner on the grey structure: the data, structure, target and windows of test 13 (fixed windows), a grid over the three networks (`mlp`, `resnet`, `tcn`) with the same training settings, `n_run: 3` repeated trainings per network, cost `"response"`, MLflow on (experiment `hive_tests`). Takes about 2.5 min with a GPU (the tcn trial about 80 s of it; longer on the CPU). Output: `out/identified_case/test_18_nn_grey/`.
 
-Expected (12/2026, handled data of `main`): 8 trials, none diverged; best = trial 5 (0.5 s wave past and future, no velocity past), simulated x NRMSE ≈ 0.69 / 0.72 / 0.68. Long windows (1 s wave, 0.5 s velocity) give large cancelling lag coefficients (negative damping ≈ 1.9e7 N s/m) and the simulation diverges within 1 s: the explicit learned force, held over the step, is unstable when c·dt/(m + m_a) > 2. Replaying the target column instead of G runs stably (x NRMSE 0.60, the lag of the force.csv force).
+`test_18_nn_grey.json` (hyperparameter part; the rest as test 13 with `"model": "nn"`):
+
+```json
+"hyperparameter": {
+  "search": "grid", "n_trials": null, "cost": "response",
+  "t_past": {"eta": 1.0, "x": 0.1, "xdot": 0.5, "fhd_nl_eta_r": 0},
+  "t_future": {"eta": 0.5},
+  "normalization": "zscore",
+  "specific": {
+    "network": ["mlp", "resnet", "tcn"], "n_layers": 2, "n_units": 32,
+    "kernel_size": 3, "dilation_base": 2, "activation": "mish", "dropout": 0.0,
+    "optimizer": "adamw", "learning_rate": 0.003, "weight_decay": 0.0001,
+    "batch_size": 256, "max_epochs": 100, "patience": 15, "grad_clip": 1.0,
+    "scheduler": "cosine", "scheduler_gamma": null, "scheduler_step": null, "min_lr": 1e-05,
+    "loss": "mse", "n_run": 3, "seed": 0
+  }
+}
+```
+
+Expected (12/2026, GPU): 3 trials, none failed; validation cost (simulated x NRMSE, mean over the 3 runs) mlp ≈ 0.81, resnet ≈ 0.85, tcn ≈ 0.95, standard deviation over the runs ≈ 0.01. Best = mlp (2561 parameters); delivered run: simulated x NRMSE ≈ 0.76 / 0.81 / 0.73 (train / validation / test). The run writes `identification/report.pdf` with the learning curves of the delivered run. Reproducible: a rerun gives the same costs.
+
+## test 19: black NN surrogate, Bayesian search
+
+Code check of the `nn` learner on the black structure with a Bayesian search over network hyperparameters: the data, structure and target of test 14 (fixed windows), 6 trials (Optuna TPE, seed 0), `n_run: 2`, cost `"target"` (one-step, no simulation in the trials), MLflow on. Search: network (`mlp`, `resnet`), number of layers (integer range 1–3), width (16, 32, 64), activation (`tanh`, `gelu`, `mish`) and learning rate (log range 3·10⁻⁴–10⁻²). Takes about 2 min with a GPU. Output: `out/identified_case/test_19_nn_black/`.
+
+`test_19_nn_black.json` (hyperparameter part; the rest as test 14 with `"model": "nn"`):
+
+```json
+"hyperparameter": {
+  "search": "bayesian", "n_trials": 6, "cost": "target",
+  "t_past": {"eta": 0.2, "x": 0.3, "fpto": 0.1},
+  "t_future": {"eta": 0.4},
+  "normalization": "zscore",
+  "specific": {
+    "network": ["mlp", "resnet"], "n_layers": {"low": 1, "high": 3},
+    "n_units": [16, 32, 64], "kernel_size": 3, "dilation_base": 2,
+    "activation": ["tanh", "gelu", "mish"], "dropout": 0.0,
+    "optimizer": "adamw", "learning_rate": {"low": 0.0003, "high": 0.01, "log": true},
+    "weight_decay": 0.0001, "batch_size": 256, "max_epochs": 60, "patience": 15,
+    "grad_clip": 1.0, "scheduler": "cosine", "scheduler_gamma": null, "scheduler_step": null,
+    "min_lr": 1e-05, "loss": "mse", "n_run": 2, "seed": 0
+  }
+}
+```
+
+Expected (12/2026, GPU): 6 trials, none failed; best = trial 3 (resnet, mish, 64 units), validation one-step NRMSE ≈ 0.0036; its simulated x NRMSE ≈ 1.0 / 1.6 / 1.6 (train / validation / test): as in test 16, a very good one-step fit of a discrete map does not give a good simulation; select with cost `"response"` for a usable model. The run writes `identification/report.pdf`.

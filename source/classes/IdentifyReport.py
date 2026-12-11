@@ -174,6 +174,79 @@ def _draw_hyperparameters(result, trials, names):
     return draw
 
 
+def _draw_parallel(result, trials, names):
+    """Parallel coordinates: one axis per searched hyperparameter and the
+    validation cost, one line per trial colored by its cost (dark = low),
+    best trial in black, failed trials dashed grey at the top of the cost."""
+    import matplotlib
+    from matplotlib import cm, colors as mcolors
+
+    ok = [r for r in trials if r["status"] == "ok"]
+    failed = [r for r in trials if r["status"] != "ok"]
+    costs = np.array([r["cost_validation"] for r in ok], dtype=float)
+    if costs.min() > 0 and costs.max() > costs.min():
+        norm = mcolors.LogNorm(costs.min(), costs.max())
+    else:  # one trial, or a zero cost
+        norm = mcolors.Normalize(costs.min(), costs.max() + 1e-12)
+    cmap = matplotlib.colormaps["Blues_r"]
+
+    axes = []  # per axis: (label, position function, tick (pos, text) list)
+    for n in names:
+        vals = [r["params"][n] for r in trials]
+        numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals)
+        if numeric and len(set(vals)) > 1:
+            lo, hi = min(vals), max(vals)
+            ticks = [(0.0, f"{lo:g}"), (1.0, f"{hi:g}")]
+            axes.append((_short_param(n), lambda v, lo=lo, hi=hi: (v - lo) / (hi - lo), ticks))
+        else:
+            cats = sorted(set(vals), key=lambda v: (str(type(v)), v)) if numeric else sorted({str(v) for v in vals})
+            pos = {c: (i / (len(cats) - 1) if len(cats) > 1 else 0.5) for i, c in enumerate(cats)}
+            key = (lambda v: v) if numeric else str
+            axes.append((_short_param(n), lambda v, pos=pos, key=key: pos[key(v)],
+                         [(pos[c], f"{c:g}" if numeric else str(c)) for c in cats]))
+    lc, hc = np.log10(norm.vmin), np.log10(norm.vmax)
+    span = (hc - lc) or 1.0
+    cost_pos = lambda c: (np.log10(c) - lc) / span * 0.9  # top 10 %: failed
+    axes.append((f"validation\n{_cost_name(result)}", cost_pos,
+                 [(0.0, f"{norm.vmin:.3g}"), (0.9, f"{norm.vmax:.3g}"), (1.0, "failed")]))
+    xs = np.arange(len(axes))
+
+    def ys(r):
+        y = [f(r["params"][n]) for (_, f, _), n in zip(axes[:-1], names)]
+        return y + [cost_pos(r["cost_validation"]) if r["status"] == "ok" else 1.0]
+
+    def draw(fig, rect):
+        ax = fig.add_axes([0.06, 0.16, 0.8, 0.74])
+        cax = fig.add_axes([0.9, 0.16, 0.015, 0.74])
+        for r in failed:
+            ax.plot(xs, ys(r), color="0.6", lw=0.7, ls="--", zorder=1)
+        for r in sorted(ok, key=lambda r: -r["cost_validation"]):  # best on top
+            ax.plot(xs, ys(r), color=cmap(norm(r["cost_validation"]) * 0.85), lw=1.0, zorder=2)
+        best = next(r for r in ok if r["number"] == result["best"]["number"])
+        ax.plot(xs, ys(best), color="black", lw=2.0, zorder=3, label=f"best (trial {best['number']})")
+        for x, (lbl, _, ticks) in zip(xs, axes):
+            ax.axvline(x, color="0.3", lw=0.8, zorder=0)
+            for y, t in ticks:
+                ax.text(x + 0.03, y, t, fontsize=6.5, va="center", ha="left", color="0.2")
+        ax.set_xticks(xs)
+        ax.set_xticklabels([a[0] for a in axes], fontsize=7)
+        ax.set_yticks([])
+        ax.set_xlim(-0.2, len(axes) - 0.6)
+        ax.set_ylim(-0.05, 1.05)
+        for s in ("top", "right", "left"):
+            ax.spines[s].set_visible(False)
+        ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0, 1.12), frameon=False)
+        sm = cm.ScalarMappable(norm=norm, cmap=mcolors.ListedColormap(cmap(np.linspace(0, 0.85, 256))))
+        cb = fig.colorbar(sm, cax=cax)
+        cb.set_label(f"validation {_cost_name(result)}", fontsize=7)
+        cb.minorticks_off()
+        cb.set_ticks([norm.vmin, norm.vmax])
+        cb.set_ticklabels([f"{norm.vmin:.3g}", f"{norm.vmax:.3g}"])
+        cax.tick_params(labelsize=6.5)
+
+    return draw
+
+
 def _draw_fit(result, preds):
     splits = [s for s in SPLITS if preds.get(s)]
     unit, f = ("m", 1.0) if result["structure"] == "black" else ("kN", 1e-3)  # force in kN
@@ -326,10 +399,33 @@ def _summary(doc, result):
     doc.table(["Cost", *SPLITS], rows,
               f"Costs of the best trial. Selection: {_cost_name(result)} on validation. Simulated x "
               "NRMSE: RMSE of the simulated x over the valid window / RMS of the CFD x (inf: diverged).")
-    rows = [[_tex(k), _num(b.get(k))] for k in ("n_features", "n_terms", "n_samples", "rank", "cond")]
-    doc.table(["Fit", "Value"], rows,
-              "Least-squares problem of the best trial: regressor size, polynomial terms, training "
-              "samples, rank and condition number of the term matrix.")
+    if "n_params" in b:  # nn
+        keys = [("n_features", "regressor size"), ("n_params", "parameters (one network)"),
+                ("n_samples", "training samples"), ("n_run", "trainings of the set (n_run)"),
+                ("cost_validation_std", "validation cost, std over the runs"),
+                ("cost_validation_min", "validation cost, best run"), ("best_run", "delivered run"),
+                ("epochs", "epochs (until every run stopped)"), ("best_epoch_mean", "best epoch, mean of the runs"),
+                ("fit_time", "training time [s]")]
+        rows = [[_tex(lbl), _num(b.get(k))] for k, lbl in keys if k in b]
+        rows.append([_tex("device"), _tex(b.get("device", ""))])
+        cap = ("Training of the best trial. Its cost is the mean over the runs; the delivered model is "
+               "the run with the lowest validation cost.")
+    else:
+        rows = [[_tex(k), _num(b.get(k))] for k in ("n_features", "n_terms", "n_samples", "rank", "cond")]
+        rows.append([_tex("training time [s]"), _num(b.get("fit_time"))])
+        cap = ("Least-squares problem of the best trial: regressor size, polynomial terms, training "
+               "samples, rank and condition number of the term matrix, time of the fit.")
+    doc.table(["Fit", "Value"], rows, cap)
+    tm = result.get("timing")
+    if tm:
+        rows = [[_tex("training of the best model"), _num(tm["fit_time_best"])],
+                [_tex("training of all trials"), _num(tm["fit_time_total"])],
+                [_tex("trial, mean (training + costs)"), _num(tm["trial_time_mean"])],
+                [_tex("search (all trials)"), _num(tm["search_time"])]]
+        doc.table(["Time", "[s]"], rows,
+                  "Computation time. Training: the fit of the learner only"
+                  + (" (the n_run trainings of a set, together)" if "n_params" in b else "")
+                  + "; a trial also computes its costs (simulations with the response cost).")
 
     m = result["metrics"]
     groups = [g for g in ("test", "train_validation") if g in m]
@@ -367,14 +463,20 @@ def _search(doc, result, grids):
     if names:
         doc.figure(_draw_hyperparameters(result, trials, names),
                    "Validation and test cost against each searched hyperparameter.", height_in=2.6)
+        doc.figure(_draw_parallel(result, trials, names),
+                   "Parallel coordinates of the search: one line per trial through its hyperparameter "
+                   "values and its validation cost (color, dark = low; log scale), best trial in black, "
+                   "failed trials dashed at the top.", height_in=3.0)
     best = sorted(ok, key=lambda r: r["cost_validation"])[:TOP_TRIALS]
     rows, hl = [], set()
     for i, r in enumerate(best):
         if r["number"] == result["best"]["number"]:
             hl.add((i, 0))
         rows.append([str(r["number"])] + [_val(r["params"][n]) for n in names]
-                    + [_num(r[f"cost_{s}"]) for s in SPLITS] + [_num(r.get("n_terms"))])
-    doc.table(["Trial"] + [_short_param(n) for n in names] + [f"cost\n{s}" for s in SPLITS] + ["terms"],
+                    + [_num(r[f"cost_{s}"]) for s in SPLITS]
+                    + [_num(r.get("n_params", r.get("n_terms")))])
+    size = "parameters" if any("n_params" in r for r in ok) else "terms"
+    doc.table(["Trial"] + [_short_param(n) for n in names] + [f"cost\n{s}" for s in SPLITS] + [size],
               rows, f"The {len(best)} best trials by validation cost. Green: selected trial.", hl)
     failed = [r for r in trials if r["status"] != "ok"]
     if failed:
@@ -437,7 +539,52 @@ def _response(doc, result, grids, sims):
               "HIVE metrics of the simulated response per case (full set: identification/data/metrics.csv).")
 
 
+def _draw_curves(history):
+    def draw(fig, rect):
+        ax = fig.add_subplot(111)
+        for key, c, lbl in (("train", SPLIT_COLORS["train"], "train"),
+                            ("val", SPLIT_COLORS["validation"], "validation")):
+            v = np.asarray(history.get(key, [[]])[0], dtype=float)
+            ax.plot(np.arange(1, len(v) + 1), v, color=c, lw=1.2, label=lbl)
+        va = np.asarray(history.get("val", [[]])[0], dtype=float)
+        if len(va):
+            i = int(np.argmin(va))
+            ax.plot(i + 1, va[i], "o", ms=6, mfc="none", color="0.2", label=f"best epoch ({i + 1})")
+        ax.set_yscale("log")
+        ax.set_xlabel("epoch")
+        ax.set_ylabel("loss (normalised)")
+        ax.grid(True, alpha=0.3)
+        ax.legend(fontsize=7)
+        fig.tight_layout()
+
+    return draw
+
+
+def _learned_nn(doc, model):
+    s = model.spec
+    doc.section("Learned model")
+    net = {"mlp": f"MLP, {s['n_layers']} hidden layers of {s['n_units']} units",
+           "resnet": f"residual network, {s['n_layers']} blocks of width {s['n_units']}",
+           "tcn": f"temporal convolution network, {s['n_layers']} residual blocks, {s['n_units']} channels, "
+                  f"kernel {s['kernel_size']}, dilation base {s['dilation_base']}"}[s["network"]]
+    doc.paragraph(
+        f"{net}, activation {s['activation']}, {model.info.get('n_params', '?')} parameters, normalisation "
+        f"{model.normalization} (one normaliser per signal, output included). Delivered run "
+        f"{model.info.get('kept_run', 0)} of {model.info.get('n_run', 1)} (lowest validation cost); weights "
+        f"of its best epoch on the validation loss (early stopping).")
+    keys = ["optimizer", "learning_rate", "weight_decay", "batch_size", "max_epochs", "patience", "grad_clip",
+            "scheduler", "scheduler_gamma", "scheduler_step", "min_lr", "loss", "dropout", "seed"]
+    doc.table(["Setting", "Value"], [[_tt(k), _val(s[k]) if s[k] is not None else "---"] for k in keys],
+              "Training settings of the delivered network.", align="ll")
+    if model.history.get("val"):
+        doc.figure(_draw_curves(model.history),
+                   "Learning curves of the delivered run: training and validation loss per epoch "
+                   "(normalised units, log scale).", height_in=2.6)
+
+
 def _learned(doc, model):
+    if hasattr(model, "spec") and hasattr(model, "history"):
+        return _learned_nn(doc, model)
     theta = getattr(model, "theta", None)
     names = getattr(model, "term_names", None)
     if theta is None or names is None:
@@ -460,16 +607,20 @@ def _appendix_trials(doc, result, grids):
     trials = grids["trials"]
     names = grids["varying"]
     doc.section("All trials")
+    nn = any("n_params" in r for r in trials)
+    last, last_lbl = ("cost_validation_std", "cost std\nover runs") if nn else ("cond", "cond")
     rows = []
     for r in trials:
         rows.append([str(r["number"]), _tex(r["status"])] + [_val(r["params"][n]) for n in names]
                     + [_num(r.get(f"onestep_{s}")) for s in SPLITS]
                     + [_cell(r.get(f"response_{s}")) for s in SPLITS]
-                    + [_num(r.get("cond"))])
-    doc.table(["Trial", "Status"] + [_short_param(n) for n in names]
-              + [f"one-step\n{s}" for s in SPLITS] + [f"response\n{s}" for s in SPLITS] + ["cond"],
+                    + [_num(r.get(last)), _num(r.get("fit_time"))])
+    doc.table(["Trial", "Status"] + [_short_param(n).replace(".", "\n", 1) for n in names]
+              + [f"one-step\n{s}" for s in SPLITS] + [f"response\n{s}" for s in SPLITS]
+              + [last_lbl, "training\ntime [s]"],
               rows, "Every trial (identification/data/trials.csv). One-step: NRMSE of the target; "
-              "response: NRMSE of the simulated x (inf: diverged, --- : not computed).", stretch=0.9)
+              "response: NRMSE of the simulated x (inf: diverged, --- : not computed)"
+              + ("; nn: means over the runs of the set." if nn else "."), stretch=0.9)
 
 
 def _inputs(doc, out_dir, case):

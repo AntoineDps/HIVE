@@ -1,9 +1,12 @@
 import json
+import time
 from itertools import combinations_with_replacement
 from math import comb
 from pathlib import Path
 
 import numpy as np
+
+from source.classes.Normalizer import NORMALIZATIONS, fit_signal_normalizers
 
 """
 # -------------------------------------------------------------------------
@@ -33,7 +36,6 @@ import numpy as np
 # -------------------------------------------------------------------------
 """
 
-NORMALIZATIONS = ("none", "zscore", "minmax", "maxabs")
 
 
 class SizeError(ValueError):
@@ -110,22 +112,6 @@ class Narx:
 
     # %% MATHS
 
-    @staticmethod
-    def signal_of(name: str) -> str:
-        return name.split("(")[0]
-
-    def _stats(self, v):
-        """(shift, scale) of one signal's training values."""
-        if self.normalization == "zscore":
-            shift, scale = v.mean(), v.std()
-        elif self.normalization == "minmax":
-            shift, scale = v.min(), v.max() - v.min()
-        elif self.normalization == "maxabs":
-            shift, scale = 0.0, np.abs(v).max()
-        else:
-            shift, scale = 0.0, 1.0
-        return float(shift), float(scale) if scale > 0 else 1.0  # constant: left as is
-
     def _normalize(self, Phi):
         return (np.asarray(Phi, dtype=float) - self.shift) / self.scale
 
@@ -137,23 +123,18 @@ class Narx:
             P *= Z1[:, self.terms[:, j]]
         return P
 
-    def fit(self, Phi, y):
-        """Least squares on the training rows. Stores rank and condition number."""
+    def fit(self, Phi, y, val=None):
+        """Least squares on the training rows (val unused: no iterations).
+        Stores rank and condition number."""
+        t0 = time.perf_counter()
         Phi = np.asarray(Phi, dtype=float)
         y = np.asarray(y, dtype=float)
         self.check_size(*Phi.shape, self.degree)
-        # one normaliser per signal: all the training values of its lags
-        # (and y for the output signal)
-        sig = [self.signal_of(n) for n in self.feature_names]
-        self.normalizers = {}
-        for s in dict.fromkeys(sig + [self.output]):
-            parts = [Phi[:, [j for j, q in enumerate(sig) if q == s]].ravel()]
-            if s == self.output:
-                parts.append(y)
-            self.normalizers[s] = list(self._stats(np.concatenate(parts)))
-        self.shift = np.array([self.normalizers[s][0] for s in sig])
-        self.scale = np.array([self.normalizers[s][1] for s in sig])
-        self.y_shift, self.y_scale = self.normalizers[self.output]
+        # one normaliser per signal (Normalizer)
+        nz = fit_signal_normalizers(self.normalization, self.feature_names, self.output, Phi, y)
+        self.normalizers = nz["normalizers"]
+        self.shift, self.scale = nz["shift"], nz["scale"]
+        self.y_shift, self.y_scale = nz["y_shift"], nz["y_scale"]
         P = self._expand(self._normalize(Phi))
         theta, _, rank, sv = np.linalg.lstsq(P, (y - self.y_shift) / self.y_scale, rcond=None)
         self.theta = theta
@@ -162,6 +143,7 @@ class Narx:
             "n_samples": int(P.shape[0]),
             "rank": int(rank),
             "cond": float(sv[0] / sv[-1]) if sv[-1] > 0 else float("inf"),
+            "fit_time": time.perf_counter() - t0,
         }
         return self
 

@@ -8,6 +8,9 @@
     },
     {
       "name": "test_14_narx_black"
+    },
+    {
+      "name": "test_18_nn_grey"
     }
   ],
   "wave_sources": [
